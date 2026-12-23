@@ -88,6 +88,6 @@ class AppPrefs(context: Context) {
         const val DEFAULT_CHANNEL = "TakedaHiromitu01"
         const val DEFAULT_DOMAIN = "https://guangdongvideo.com"
         const val DEFAULT_ROOM = "63167738"
-        const val DEFAULT_UPDATE_URL = "huangjunteng13539236970-ops/TakedaLive"
+        const val DEFAULT_UPDATE_URL = "Laoshirenxiaohuang/TakedaLive"
     }
 }

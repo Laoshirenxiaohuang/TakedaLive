@@ -79,7 +79,7 @@ pub struct AppConfig {
     pub compression: CompressionSettings,
 }
 
-pub const DEFAULT_UPDATE_URL: &str = "huangjunteng13539236970-ops/TakedaLive";
+pub const DEFAULT_UPDATE_URL: &str = "Laoshirenxiaohuang/TakedaLive";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
