@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.TakedaLive" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">@color/live</item>
+        <item name="android:windowBackground">@color/bg_app</item>
+        <item name="android:statusBarColor">@color/bg_surface</item>
+        <item name="android:navigationBarColor">@color/bg_app</item>
+        <item name="android:windowLightStatusBar">@bool/is_light_theme</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.TakedaLive.BottomSheet</item>
+    </style>
+
+    <style name="ThemeOverlay.TakedaLive.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.TakedaLive.BottomSheet</item>
+    </style>
+
+    <style name="Widget.TakedaLive.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.TakedaLive.BottomSheet</item>
+        <item name="backgroundTint">@color/bg_app</item>
+    </style>
+
+    <style name="ShapeAppearance.TakedaLive.BottomSheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">18dp</item>
+        <item name="cornerSizeTopRight">18dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <bool name="is_light_theme">true</bool>
+</resources>

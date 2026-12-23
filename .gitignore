@@ -1,0 +1,39 @@
+# Build artifacts & portable bundle
+/target/
+/TKLive/
+/TakedaLive.exe
+/TakedaLive-Android.apk
+*.7z
+*.zip
+*.exe
+*.apk
+*.dll
+*.bak
+
+# Runtime data & local config
+/recordings/
+/snapshots/
+/chat_logs/
+/webview_data/
+/_update_staging/
+/config.json
+/update_url.txt
+*.ts
+*.mp4
+*.log
+
+# Android build & local secrets (CRITICAL: never commit signing keys!)
+/android/.gradle/
+/android/app/build/
+/android/build/
+/android/local.properties
+/android/*.jks
+*.jks
+*.keystore
+
+# IDE & OS metadata
+/.idea/
+/.vscode/
+*.iml
+.DS_Store
+Thumbs.db

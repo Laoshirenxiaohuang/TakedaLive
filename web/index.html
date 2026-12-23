@@ -1,0 +1,3306 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TakedaLive - Picarto Live &amp; FC2 Anonymous Chat</title>
+<link rel="stylesheet" href="/assets/design.css">
+<script src="/assets/hls.min.js"></script>
+</head>
+<body>
+
+<div id="appShell" class="app-shell">
+  <!-- ZONE 1: Left Navigation Rail -->
+  <aside class="nav-rail" aria-label="Navigation">
+    <div class="rail-brand" onclick="switchView('live')" title="TakedaLive">
+      <img src="/assets/avatar.png" alt="TakedaLive">
+    </div>
+
+    <div class="rail-divider"></div>
+
+    <nav class="rail-nav">
+      <button id="railBtnLive" type="button" class="rail-btn active" onclick="switchView('live')" data-i18n-title="nav.live" title="直播舞台">
+        <i data-lucide="tv" class="lucide-lg"></i>
+        <span id="railLiveDot" class="rail-dot"></span>
+      </button>
+      <button id="railBtnVault" type="button" class="rail-btn" onclick="switchView('vault')" data-i18n-title="nav.vault" title="录播库">
+        <i data-lucide="folder-open" class="lucide-lg"></i>
+        <span id="railVaultBadge" class="rail-badge tnum">0</span>
+      </button>
+      <button id="railBtnEncoder" type="button" class="rail-btn" onclick="switchView('encoder')" data-i18n-title="nav.encoder" title="压制与硬件设置">
+        <i data-lucide="sliders-horizontal" class="lucide-lg"></i>
+        <span id="railUpdateDot" class="rail-dot"></span>
+      </button>
+    </nav>
+
+    <div class="rail-footer">
+      <button id="railBtnTray" type="button" class="rail-btn" onclick="hideToTray()" data-i18n-title="nav.hideTray" title="最小化到托盘后台蹲播">
+        <i data-lucide="minimize-2"></i>
+      </button>
+      <button id="railBtnChat" type="button" class="rail-btn" onclick="toggleChatDock()" data-i18n-title="nav.theater" title="展开/收起聊天室 (Alt+C)">
+        <i data-lucide="panel-right"></i>
+      </button>
+      <button id="railBtnTheme" type="button" class="rail-btn" onclick="toggleTheme()" data-i18n-title="nav.theme" title="切换深浅色主题">
+        <i data-lucide="moon" class="icon-sun"></i>
+        <i data-lucide="sun" class="icon-moon"></i>
+      </button>
+      <button id="railBtnLang" type="button" class="rail-btn lang-btn" onclick="toggleLang()" data-i18n-title="nav.lang" title="切换语言 / Switch Language">
+        <span id="railLangLabel">EN</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ZONE 2: Main Studio Column -->
+  <main class="main-col">
+    <!-- Top Command Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-title">TakedaLive</span>
+        <span id="liveBadge" class="pill">
+          <span id="liveDot" class="dot"></span>
+          <span id="liveBadgeText" data-i18n="live.checking">检测中...</span>
+        </span>
+        <button type="button" id="hwBadge" class="pill pill-btn is-hw" onclick="switchView('encoder')" data-i18n-title="nav.encoder" title="压制与硬件设置">
+          <i data-lucide="cpu" class="lucide-sm"></i>
+          <span id="hwBadgeText" data-i18n="hw.detecting">硬件检测中...</span>
+        </button>
+      </div>
+
+      <div class="omnibox">
+        <span class="omnibox-prefix">picarto.tv /</span>
+        <input id="channelInput" class="omnibox-input" value="TakedaHiromitu01" data-i18n-placeholder="header.channelPlaceholder" placeholder="频道名" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)switchChannel()">
+        <button type="button" class="btn btn-primary btn-sm btn-pill" onclick="switchChannel()">
+          <i data-lucide="refresh-cw" class="lucide-sm"></i>
+          <span data-i18n="header.switchRefresh">切换</span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btnAlwaysOnTop" type="button" class="btn btn-sm btn-pill btn-pin" onclick="toggleAlwaysOnTop()" data-i18n-title="window.pinHint" title="一键窗口置顶 (Alt+T)">
+          <i data-lucide="pin" class="lucide-sm"></i>
+          <span id="pinBtnText" data-i18n="window.pin">置顶</span>
+        </button>
+        <span id="recBadge" class="pill is-rec" style="display:none;">
+          <span class="dot red"></span>
+          <span id="recBadgeText" class="mono">REC 00:00:00 · 0 B</span>
+        </span>
+        <button id="btnStartRec" type="button" class="btn btn-rec btn-pill" onclick="startRecord()">
+          <i data-lucide="circle-dot" class="lucide-sm"></i>
+          <span data-i18n="header.startRec">开始录制</span>
+        </button>
+        <button id="btnStopRec" type="button" class="btn btn-rec btn-pill" onclick="stopRecord()" style="display:none;">
+          <i data-lucide="square" class="lucide-sm"></i>
+          <span data-i18n="header.stopRec">停止录制</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Persistent Compression Banner (visible across all views) -->
+    <section id="compressBox" class="comp-strip" aria-live="polite">
+      <div class="comp-head">
+        <div class="comp-title-wrap">
+          <span id="compHwTag" class="pill is-hw">GPU</span>
+          <span id="compTitle" class="comp-title" data-i18n="comp.jobTitle">压缩任务</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <span id="compMetrics" class="comp-metrics mono"></span>
+          <button id="btnCancelComp" type="button" class="btn btn-danger-ghost btn-sm btn-pill" onclick="cancelCompression(null)" style="display:none;">
+            <i data-lucide="x" class="lucide-sm"></i>
+            <span data-i18n="comp.cancel">取消压制</span>
+          </button>
+          <button id="btnDismissComp" type="button" class="btn btn-ghost btn-icon" onclick="dismissCompression()" style="display:none;" data-i18n-title="common.close" title="关闭">
+            <i data-lucide="x" class="lucide-sm"></i>
+          </button>
+        </div>
+      </div>
+      <div class="comp-bar-track">
+        <div id="compBar" class="comp-bar-fill"></div>
+      </div>
+      <div id="compMsg" class="comp-sub"></div>
+      <div id="compQueueBar" class="comp-queue-bar"></div>
+    </section>
+
+    <!-- Persistent Auto-Update Banner -->
+    <section id="updateBanner" class="update-strip" aria-live="polite">
+      <div class="update-strip-row">
+        <div class="update-strip-left">
+          <span id="updateBannerTag" class="pill is-hw mono">v1.1.0</span>
+          <span id="updateBannerTitle" class="comp-title" data-i18n="update.availableTitle">发现新版本</span>
+          <span id="updateBannerMsg" class="update-strip-msg"></span>
+        </div>
+        <div class="update-strip-actions">
+          <button id="btnBannerDownload" type="button" class="btn btn-primary btn-sm btn-pill" onclick="downloadUpdate()">
+            <i data-lucide="download" class="lucide-sm"></i>
+            <span data-i18n="update.download">下载更新</span>
+          </button>
+          <button id="btnBannerApply" type="button" class="btn btn-success btn-sm btn-pill" onclick="applyUpdate()" style="display:none;">
+            <i data-lucide="refresh-cw" class="lucide-sm"></i>
+            <span data-i18n="update.apply">重启安装</span>
+          </button>
+          <button id="btnBannerCancel" type="button" class="btn btn-danger-ghost btn-sm btn-pill" onclick="cancelUpdate()" style="display:none;">
+            <i data-lucide="x" class="lucide-sm"></i>
+            <span data-i18n="update.cancel">取消</span>
+          </button>
+          <button id="btnBannerDismiss" type="button" class="btn btn-ghost btn-icon" onclick="dismissUpdateBanner()" data-i18n-title="common.close" title="关闭">
+            <i data-lucide="x" class="lucide-sm"></i>
+          </button>
+        </div>
+      </div>
+      <div id="updateBannerProgress" class="update-progress-wrap">
+        <div class="comp-bar-track">
+          <div id="updateBannerBar" class="comp-bar-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 1: LIVE STAGE (100% above the fold at 1380x840) -->
+    <section id="viewLive" class="view-pane active">
+      <div id="playerStage" class="player-stage">
+        <video id="videoPlayer" controls playsinline autoplay></video>
+        <div id="shutterFlash" class="shutter-flash"></div>
+
+        <div id="playerHud" class="player-hud">
+          <span id="playerSpecPill" class="hud-pill mono" style="display:none;"></span>
+          <span id="playerBufPill" class="hud-pill mono" style="display:none;"></span>
+          <button id="btnLiveSync" type="button" class="hud-pill hud-btn is-live-edge" onclick="syncToLiveEdge()" data-i18n-title="player.liveSyncHint" title="追到最新直播点 (L)">
+            <span class="dot"></span>
+            <span id="liveLatencyText" class="mono">LIVE</span>
+          </button>
+          <button id="btnPip" type="button" class="hud-pill hud-btn hud-icon" onclick="togglePiP()" data-i18n-title="player.pipHint" title="画中画 (P)">
+            <i data-lucide="picture-in-picture-2" class="lucide-sm"></i>
+          </button>
+        </div>
+
+        <div id="localPlayBanner" class="local-play-banner">
+          <i data-lucide="film" class="lucide-sm"></i>
+          <span id="localPlayName" class="local-play-name"></span>
+          <button type="button" class="btn btn-primary btn-sm btn-pill" onclick="backToLive()">
+            <i data-lucide="arrow-left" class="lucide-sm"></i>
+            <span data-i18n="player.backToLive">返回直播</span>
+          </button>
+        </div>
+
+        <div id="playerOverlay" class="offline-overlay">
+          <img id="offlineThumb" class="offline-backdrop" src="" alt="" style="display:none;">
+          <div class="offline-card">
+            <div class="offline-avatar-ring">
+              <img id="overlayAvatar" src="/assets/avatar.png" alt="Avatar" class="offline-avatar">
+            </div>
+            <div id="overlayTitle" class="offline-title" data-i18n="player.loadingTitle">正在加载 Picarto 直播信息...</div>
+            <div id="overlaySub" class="offline-sub" data-i18n="player.loadingSub">目标: https://picarto.tv/TakedaHiromitu01</div>
+            <div class="offline-actions">
+              <button type="button" class="btn btn-primary btn-pill" onclick="refreshStatus(true)">
+                <i data-lucide="radar" class="lucide-sm"></i>
+                <span data-i18n="player.checkNow">立即检测开播</span>
+              </button>
+              <a id="openPicartoLink" href="https://picarto.tv/TakedaHiromitu01" target="_blank" class="btn btn-pill">
+                <i data-lucide="external-link" class="lucide-sm"></i>
+                <span data-i18n="common.openWeb">打开原网页</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Streamer Info Bar -->
+      <div class="card streamer-bar">
+        <div class="streamer-left">
+          <img id="streamerAvatar" src="/assets/avatar.png" alt="Streamer" class="streamer-avatar">
+          <div class="streamer-text">
+            <div id="streamTitle" class="stream-title" data-i18n="stream.defaultTitle">直播间与录制状态</div>
+            <div id="streamMeta" class="stream-meta"></div>
+          </div>
+        </div>
+
+        <div class="streamer-actions">
+          <label class="rx-switch rx-switch-chip" data-i18n-title="stream.weakNetDesc" title="弱网增强缓冲与自动重连，降低卡顿">
+            <input type="checkbox" id="chkWeakNet" checked onchange="syncWeakNetFrom(this); saveSettings(); if(currentPlayingLive && !currentPlayingLocal) startLivePlayback();">
+            <span class="rx-track"><span class="rx-thumb"></span></span>
+            <span data-i18n="stream.weakNetShort">弱网缓冲</span>
+          </label>
+          <label class="rx-switch rx-switch-chip">
+            <input type="checkbox" id="chkAutoRecord" onchange="syncAutoRecordFrom(this); saveSettings()">
+            <span class="rx-track"><span class="rx-thumb"></span></span>
+            <span data-i18n="stream.autoRecordShort">开播自动录制</span>
+          </label>
+          <div class="seg-ctrl" role="group">
+            <button id="btnModeHls" type="button" class="seg-btn active" onclick="switchPlaybackMode('hls')" data-i18n="stream.hlsPlay">HLS</button>
+            <button id="btnModeMp4" type="button" class="seg-btn" onclick="switchPlaybackMode('mp4')" data-i18n="stream.mp4Play">MP4</button>
+          </div>
+          <button id="btnSnapshot" type="button" class="btn btn-sm btn-pill" onclick="takeSnapshot()" data-i18n-title="player.snapshotHint" title="高清无损 PNG 截图 (Alt+S)">
+            <i data-lucide="camera" class="lucide-sm"></i>
+            <span data-i18n="player.snapshot">截图</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-pill" onclick="reloadPlayer()">
+            <i data-lucide="rotate-ccw" class="lucide-sm"></i>
+            <span data-i18n="header.reloadStream">重载</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4-Column Bento Telemetry Bar -->
+      <div class="card bento-telemetry">
+        <div id="teleStatusTile" class="tele-tile">
+          <div class="tele-label">
+            <i data-lucide="film" class="lucide-sm"></i>
+            <span data-i18n="tele.statusLabel">录制文件 / 状态</span>
+          </div>
+          <div id="teleFile" class="tele-value is-file" data-i18n="tele.idle">待机中</div>
+          <div id="teleFileSub" class="tele-sub" data-i18n="tele.idleSub">等待手动或自动开播录制</div>
+        </div>
+
+        <div id="teleSizeTile" class="tele-tile">
+          <div class="tele-label">
+            <i data-lucide="hard-drive" class="lucide-sm"></i>
+            <span data-i18n="tele.sizeLabel">录制文件大小</span>
+          </div>
+          <div id="teleSize" class="tele-value mono is-size">0 B</div>
+          <div id="teleSizeSub" class="tele-sub" data-i18n="tele.sizeIdleSub">当前 / 最近录制体积</div>
+        </div>
+
+        <div class="tele-tile">
+          <div class="tele-label">
+            <i data-lucide="gauge" class="lucide-sm"></i>
+            <span data-i18n="tele.speedLabel">写入速率 &amp; 时长</span>
+          </div>
+          <div id="teleSpeed" class="tele-value mono">0 B/s</div>
+          <div id="teleDuration" class="tele-sub tnum">00:00:00 · 0.00 Mbps</div>
+        </div>
+
+        <div class="tele-tile is-clickable" onclick="switchView('vault')" data-i18n-title="nav.vault" title="录播库">
+          <div class="tele-label">
+            <i data-lucide="folder-archive" class="lucide-sm"></i>
+            <span data-i18n="tele.vaultLabel">录播总占用</span>
+          </div>
+          <div id="teleVaultSize" class="tele-value mono">0 B</div>
+          <div id="teleVaultCount" class="tele-sub" data-i18n="tele.vaultEmpty">0 个文件</div>
+        </div>
+      </div>
+
+      <div id="recErrorLine" class="rec-error-line"></div>
+    </section>
+
+    <!-- VIEW 2: RECORDINGS & SNAPSHOTS VAULT -->
+    <section id="viewVault" class="view-pane">
+      <div class="view-header">
+        <div class="view-title-group">
+          <h2 data-i18n="vault.title">录播与截图库</h2>
+          <p id="recTotalBadge" class="tnum" data-i18n="rec.empty">暂无录播文件</p>
+        </div>
+        <div class="view-header-actions">
+          <div class="seg-ctrl" role="group">
+            <button id="vaultTabRec" type="button" class="seg-btn active" onclick="switchVaultTab('recordings')" data-i18n="vault.tabRec">录播</button>
+            <button id="vaultTabSnap" type="button" class="seg-btn" onclick="switchVaultTab('snapshots')" data-i18n="vault.tabSnap">无损截图</button>
+            <button id="vaultTabChat" type="button" class="seg-btn" onclick="switchVaultTab('chatlogs')" data-i18n="vault.tabChat">聊天记录</button>
+          </div>
+          <span id="recDirPath" class="pill mono" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;"></span>
+          <button type="button" class="btn btn-sm btn-pill" onclick="openActiveVaultDir()">
+            <i data-lucide="folder-symlink" class="lucide-sm"></i>
+            <span data-i18n="rec.openDir">打开文件夹</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-pill" onclick="refreshActiveVault()">
+            <i data-lucide="refresh-cw" class="lucide-sm"></i>
+            <span data-i18n="rec.refresh">刷新</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="vaultPaneRec" class="card">
+        <div class="vault-toolbar">
+          <div class="search-field">
+            <i data-lucide="search" class="lucide-sm" style="color:var(--text-muted);"></i>
+            <input id="recSearchInput" type="text" data-i18n-placeholder="vault.searchPlaceholder" placeholder="搜索文件名..." oninput="renderRecordings(lastRecordings)">
+          </div>
+          <div class="seg-ctrl" role="group">
+            <button id="recFilterAll" type="button" class="seg-btn active" onclick="setRecFilter('all')" data-i18n="vault.filterAll">全部</button>
+            <button id="recFilterMp4" type="button" class="seg-btn" onclick="setRecFilter('mp4')">MP4</button>
+            <button id="recFilterRaw" type="button" class="seg-btn" onclick="setRecFilter('raw')">RAW (.ts)</button>
+          </div>
+        </div>
+
+        <div class="vault-table-wrap">
+          <table class="vault-table">
+            <thead>
+              <tr>
+                <th data-i18n="rec.colName">文件名</th>
+                <th data-i18n="rec.colSize">文件大小</th>
+                <th data-i18n="rec.colTime">修改时间</th>
+                <th class="col-actions" data-i18n="rec.colActions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="recTableBody">
+              <tr>
+                <td colspan="4" class="vault-empty">
+                  <div class="vault-empty-icon"><i data-lucide="folder-open" class="lucide-lg"></i></div>
+                  <div data-i18n="rec.empty">暂无录播文件</div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="vaultPaneSnaps" class="card" style="display:none;">
+        <div id="snapGrid" class="snap-grid"></div>
+      </div>
+
+      <div id="vaultPaneChat" class="card" style="display:none;">
+        <div class="vault-table-wrap">
+          <table class="vault-table">
+            <thead>
+              <tr>
+                <th data-i18n="rec.colName">文件名</th>
+                <th data-i18n="rec.colSize">文件大小</th>
+                <th data-i18n="rec.colTime">修改时间</th>
+                <th class="col-actions" data-i18n="rec.colActions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="chatLogsTableBody">
+              <tr>
+                <td colspan="4" class="vault-empty">
+                  <div class="vault-empty-icon"><i data-lucide="file-text" class="lucide-lg"></i></div>
+                  <div data-i18n="chatlog.empty">暂无保存的聊天记录</div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: ENCODER & SETTINGS STUDIO -->
+    <section id="viewEncoder" class="view-pane">
+      <div class="view-header">
+        <div class="view-title-group">
+          <h2 data-i18n="encoder.title">压制与硬件设置</h2>
+          <p data-i18n="encoder.subtitle">自动识别独显硬编或 CPU 软编，最大限度保留画质与原声 AAC</p>
+        </div>
+      </div>
+
+      <!-- Hardware Diagnostics Hero -->
+      <div class="card hw-hero">
+        <div class="hw-hero-left">
+          <div class="hw-icon-box">
+            <i data-lucide="cpu" class="lucide-lg"></i>
+          </div>
+          <div>
+            <div id="hwHeroTitle" class="hw-hero-title" data-i18n="hw.detecting">硬件检测中...</div>
+            <div id="hwHeroSub" class="hw-hero-sub" data-i18n="encoder.heroWait">正在探测可用 GPU 与 FFmpeg 编码器...</div>
+          </div>
+        </div>
+        <div class="hw-hero-pills">
+          <span id="hwPillH264" class="pill mono">H.264: -</span>
+          <span id="hwPillHevc" class="pill mono">HEVC: -</span>
+        </div>
+      </div>
+
+      <!-- Device Policy Cards -->
+      <div class="card settings-section">
+        <div class="section-head">
+          <div>
+            <div class="section-title" data-i18n="comp.backendLabel">编码设备策略</div>
+            <div class="section-desc" data-i18n="comp.backendDesc">推荐自动识别，独显硬编不可用时自动回退至 CPU</div>
+          </div>
+        </div>
+        <div class="radio-grid-3">
+          <button type="button" class="radio-card" data-backend="auto" onclick="selectBackend('auto')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.backendAutoTitle">自动识别</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.backendAutoDesc">优先使用独显硬编，无独显或失败自动切换 CPU 软编</div>
+          </button>
+          <button type="button" class="radio-card" data-backend="gpu" onclick="selectBackend('gpu')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.backendGpuTitle">强制独显硬编</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.backendGpuDesc">NVENC / AMD AMF / Intel QSV，极速省电</div>
+          </button>
+          <button type="button" class="radio-card" data-backend="cpu" onclick="selectBackend('cpu')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.backendCpuTitle">强制 CPU 软编</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.backendCpuDesc">libx264 / libx265，同等体积下细节更极致</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Codec Cards -->
+      <div class="card settings-section">
+        <div class="section-head">
+          <div>
+            <div class="section-title" data-i18n="comp.codecLabel">视频编码格式</div>
+            <div class="section-desc" data-i18n="comp.codecDesc">音频默认 AAC 无损直通（不二次转码）</div>
+          </div>
+        </div>
+        <div class="radio-grid-2">
+          <button type="button" class="radio-card" data-codec="h264" onclick="selectCodec('h264')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.codecH264Title">H.264 / AVC</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.codecH264Desc">兼容性最强，所有设备与剪辑软件直接播放（推荐）</div>
+          </button>
+          <button type="button" class="radio-card" data-codec="hevc" onclick="selectCodec('hevc')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.codecHevcTitle">H.265 / HEVC</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.codecHevcDesc">同等画质下体积再小约 35%，适合长期存档</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quality Preset Cards -->
+      <div class="card settings-section">
+        <div class="section-head">
+          <div>
+            <div class="section-title" data-i18n="comp.qualityLabel">画质档位</div>
+            <div class="section-desc" data-i18n="comp.qualityDesc">针对绘画直播线稿优化，保持清晰边缘与色彩</div>
+          </div>
+        </div>
+        <div class="radio-grid-3">
+          <button type="button" class="radio-card" data-quality="lossless_visual" onclick="selectQuality('lossless_visual')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.qLosslessTitle">视觉无损</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.qLosslessDesc">CQP / CRF 17-19，线稿锐利，接近原画</div>
+          </button>
+          <button type="button" class="radio-card" data-quality="high" onclick="selectQuality('high')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.qHighTitle">高画质</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.qHighDesc">CQP / CRF 20-22，画质与体积均衡</div>
+          </button>
+          <button type="button" class="radio-card" data-quality="balanced" onclick="selectQuality('balanced')">
+            <div class="radio-card-top">
+              <span class="radio-card-title" data-i18n="comp.qBalancedTitle">标准压缩</span>
+              <span class="radio-check"><i data-lucide="check" class="lucide-sm"></i></span>
+            </div>
+            <div class="radio-card-desc" data-i18n="comp.qBalancedDesc">CQP / CRF 23-25，体积更小便于分享</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Automation Switches -->
+      <div class="card settings-section">
+        <div class="section-head" style="margin-bottom:4px;">
+          <div class="section-title" data-i18n="comp.automationTitle">自动化流程</div>
+        </div>
+        <div class="toggle-list">
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="stream.autoRecordShort">开播自动录制</div>
+              <div class="toggle-info-desc" data-i18n="comp.autoRecordDesc">检测到 Picarto 主播开播后自动开始直录 MPEG-TS</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkAutoRecordSettings" onchange="syncAutoRecordFrom(this); saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="comp.autoCompress">录播结束后自动压缩为 MP4</div>
+              <div class="toggle-info-desc" data-i18n="comp.autoCompressDesc">停止录制后立即按上述配置生成 faststart MP4</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkAutoCompress" checked onchange="saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="comp.deleteRaw">压缩成功并校验后自动删除原始 .ts 文件</div>
+              <div class="toggle-info-desc" data-i18n="comp.deleteRawDesc">节省磁盘空间；关闭时将同时保留 .ts 与 .mp4</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkDeleteRaw" onchange="saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="tray.closeToTray">关闭窗口时最小化到系统托盘后台蹲播</div>
+              <div class="toggle-info-desc" data-i18n="tray.closeToTrayDesc">关闭按钮隐藏到右下角托盘继续检测开播，右键托盘可彻底退出</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkCloseToTray" checked onchange="saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="tray.notifyOnLive">主播开播时弹出 Windows 桌面通知</div>
+              <div class="toggle-info-desc" data-i18n="tray.notifyOnLiveDesc">检测到离线转开播时发送系统弹窗，点击通知可快速唤起窗口</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+              <button type="button" class="btn btn-sm btn-pill" onclick="testDesktopNotify()">
+                <i data-lucide="bell" class="lucide-sm"></i>
+                <span data-i18n="tray.testNotify">测试通知</span>
+              </button>
+              <label class="rx-switch">
+                <input type="checkbox" id="chkNotifyOnLive" checked onchange="saveSettings()">
+                <span class="rx-track"><span class="rx-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="window.alwaysOnTop">窗口一键置顶</div>
+              <div class="toggle-info-desc" data-i18n="window.alwaysOnTopDesc">将 TakedaLive 固定在所有窗口最前，方便边画图或看网页边蹲播 (Alt+T)</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkAlwaysOnTopSettings" onchange="setAlwaysOnTop(this.checked)">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="chat.autoSaveTitle">自动实时保存聊天室记录</div>
+              <div class="toggle-info-desc" data-i18n="chat.autoSaveDesc">按日期自动写入 chat_logs 目录（UTF-8 文本），重开或清屏不丢失</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+              <button type="button" class="btn btn-sm btn-pill" onclick="openChatLogsDir()">
+                <i data-lucide="folder-symlink" class="lucide-sm"></i>
+                <span data-i18n="chat.openLogsDir">打开目录</span>
+              </button>
+              <label class="rx-switch">
+                <input type="checkbox" id="chkAutoSaveChatSettings" checked onchange="syncAutoSaveChatFrom(this); saveSettings()">
+                <span class="rx-track"><span class="rx-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="chat.hostSoundTitle">聊天室主播发言提示音</div>
+              <div class="toggle-info-desc" data-i18n="chat.hostSoundDesc">当主播在 FC2 聊天室发送新消息时播放清脆提示音（带防刷屏冷却）</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+              <button type="button" class="btn btn-sm btn-pill" onclick="playHostChime(true)">
+                <i data-lucide="volume-2" class="lucide-sm"></i>
+                <span data-i18n="chat.testSound">试听</span>
+              </button>
+              <label class="rx-switch">
+                <input type="checkbox" id="chkHostMsgSound" checked onchange="syncHostSoundFrom(this); saveSettings()">
+                <span class="rx-track"><span class="rx-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="stream.weakNetTitle">弱网流畅缓冲模式</div>
+              <div class="toggle-info-desc" data-i18n="stream.weakNetDesc">加大 HLS 预缓冲与重试退避，卡顿自动恢复并可在失败时回退 MP4 流</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkWeakNetSettings" checked onchange="syncWeakNetFrom(this); saveSettings(); if(currentPlayingLive && !currentPlayingLocal) startLivePlayback();">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Software Update Card -->
+      <div class="card settings-section">
+        <div class="section-head">
+          <div>
+            <div class="section-title" data-i18n="update.title">软件自动更新</div>
+            <div class="section-desc" data-i18n="update.subtitle">支持 GitHub Releases（owner/repo）或自定义 update.json 清单，更新后自动保留配置与记录</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <span id="updateVersionPill" class="pill mono">v1.1.0</span>
+            <span id="updateStatusPill" class="pill" data-i18n="update.statusIdle">待检查</span>
+          </div>
+        </div>
+        <div class="update-source-row">
+          <input id="updateUrlInput" class="input-sm mono" style="flex:1;min-width:0;height:32px;" data-i18n-placeholder="update.urlPlaceholder" placeholder="owner/repo 或 https://example.com/update.json" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)checkForUpdates(true)">
+          <button id="btnCheckUpdate" type="button" class="btn btn-sm btn-pill" onclick="checkForUpdates(true)">
+            <i data-lucide="refresh-cw" class="lucide-sm"></i>
+            <span data-i18n="update.check">检查更新</span>
+          </button>
+          <button id="btnActionUpdate" type="button" class="btn btn-primary btn-sm btn-pill" onclick="handleUpdatePrimaryAction()" style="display:none;">
+            <i data-lucide="download" class="lucide-sm"></i>
+            <span id="btnActionUpdateText" data-i18n="update.download">下载更新</span>
+          </button>
+          <button id="btnCancelUpdateCard" type="button" class="btn btn-danger-ghost btn-sm btn-pill" onclick="cancelUpdate()" style="display:none;">
+            <span data-i18n="update.cancel">取消</span>
+          </button>
+          <a id="updateReleaseLink" href="#" target="_blank" class="btn btn-sm btn-icon btn-pill" style="display:none;" data-i18n-title="update.openRelease" title="打开版本页面">
+            <i data-lucide="external-link" class="lucide-sm"></i>
+          </a>
+        </div>
+        <div id="updateCardProgress" class="update-progress-wrap">
+          <div class="comp-bar-track">
+            <div id="updateCardBar" class="comp-bar-fill"></div>
+          </div>
+        </div>
+        <div id="updateDetailBox" class="update-notes-box"></div>
+        <div class="toggle-list" style="margin-top:8px;">
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-info-title" data-i18n="update.autoCheck">启动时自动检查更新</div>
+              <div class="toggle-info-desc" data-i18n="update.autoCheckDesc">仅在填写更新源后于启动 4 秒时静默检查，不打断观看</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkAutoCheckUpdate" checked onchange="saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ZONE 3: Right Resizable Docked Live Chat -->
+  <div class="chat-dock-wrap">
+    <div id="chatResizer" class="chat-resizer" data-i18n-title="chat.resizeHint" title="拖动调整聊天栏宽度"></div>
+    <aside class="chat-dock">
+      <div class="chat-header">
+        <div class="chat-head-left">
+          <span id="chatDot" class="dot"></span>
+          <span class="chat-head-title" data-i18n="chat.title">实时聊天</span>
+          <span id="chatCountPill" class="pill mono">0</span>
+        </div>
+        <div class="chat-head-right">
+          <button type="button" id="chatRoomPillBtn" class="pill pill-btn mono" onclick="toggleRoomDrawer()" data-i18n-title="chat.roomSettings" title="切换房间 / 设置">
+            <span id="chatRoomPillText">#63167738</span>
+            <i data-lucide="settings-2" class="lucide-sm"></i>
+          </button>
+          <button type="button" id="btnHostSound" class="btn btn-ghost btn-icon is-active" onclick="toggleHostMsgSound()" data-i18n-title="chat.hostSoundOn" title="主播发言提示音：已开启">
+            <i data-lucide="volume-2" class="lucide-sm icon-vol-on"></i>
+            <i data-lucide="volume-x" class="lucide-sm icon-vol-off"></i>
+          </button>
+          <button type="button" id="btnSaveChatLog" class="btn btn-ghost btn-icon" onclick="exportChatLog('txt')" data-i18n-title="chat.saveLog" title="保存当前聊天记录">
+            <i data-lucide="save" class="lucide-sm"></i>
+          </button>
+          <button type="button" class="btn btn-ghost btn-icon" onclick="reconnectChat()" data-i18n-title="chat.reconnect" title="重连">
+            <i data-lucide="plug-zap" class="lucide-sm"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Room Switcher Drawer -->
+      <div id="chatRoomDrawer" class="chat-room-drawer">
+        <div class="chat-drawer-inner">
+          <div class="chat-drawer-row">
+            <input id="chatRoomInput" class="input-sm mono" value="63167738" style="flex:1;min-width:0;" data-i18n-placeholder="chat.roomPlaceholder" placeholder="房间号" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)switchChatRoom()">
+            <button type="button" class="btn btn-primary btn-sm" onclick="switchChatRoom()">
+              <i data-lucide="arrow-right-left" class="lucide-sm"></i>
+              <span data-i18n="chat.switchRoom">切房</span>
+            </button>
+            <a id="openFc2Link" href="https://guangdongvideo.com/63167738/" target="_blank" class="btn btn-sm btn-icon" data-i18n-title="common.openWeb" title="打开原网页">
+              <i data-lucide="external-link" class="lucide-sm"></i>
+            </a>
+          </div>
+          <div id="chatStatusDetail" class="chat-status-line" data-i18n="chat.connectingInit">正在连接聊天室...</div>
+          <div class="chat-drawer-save-row">
+            <label class="rx-switch rx-switch-chip">
+              <input type="checkbox" id="chkAutoSaveChatDrawer" checked onchange="syncAutoSaveChatFrom(this); saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+              <span data-i18n="chat.autoSaveShort">自动保存</span>
+            </label>
+            <div class="chat-drawer-export-btns">
+              <button type="button" class="btn btn-sm btn-pill" onclick="exportChatLog('txt')" data-i18n="chat.exportTxt">导出 TXT</button>
+              <button type="button" class="btn btn-sm btn-pill" onclick="exportChatLog('json')" data-i18n="chat.exportJson">JSON</button>
+              <button type="button" class="btn btn-sm btn-icon btn-pill" onclick="openChatLogsDir()" data-i18n-title="chat.openLogsDir" title="打开目录">
+                <i data-lucide="folder-open" class="lucide-sm"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Pinned Broadcaster Notice -->
+      <div id="chatRoomInfo" class="chat-notice" onclick="toggleRoomNotice()">
+        <div id="chatRoomInfoText" class="chat-notice-text"></div>
+        <span class="chat-notice-chevron"><i data-lucide="chevron-down" class="lucide-sm"></i></span>
+      </div>
+
+      <!-- Scrollable Feed + Jump to Latest -->
+      <div class="chat-feed-wrap">
+        <div id="chatMessages" class="chat-messages"></div>
+        <button id="chatJumpBtn" type="button" class="chat-jump-btn" onclick="scrollChatToBottom()">
+          <i data-lucide="arrow-down" class="lucide-sm"></i>
+          <span data-i18n="chat.jumpLatest">回到底部</span>
+        </button>
+      </div>
+
+      <!-- Unified Rounded Chat Composer -->
+      <div class="chat-composer">
+        <div class="composer-card">
+          <div class="composer-top">
+            <input id="chatInput" class="composer-input" type="text" data-i18n-placeholder="chat.inputPlaceholder" placeholder="发条弹幕聊聊吧，回车匿名发送..." onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229){event.preventDefault();sendChat();}">
+            <button id="btnSendChat" type="button" class="composer-send-btn" onclick="sendChat()" data-i18n-title="chat.send" title="发送">
+              <i data-lucide="send" class="lucide-sm"></i>
+            </button>
+          </div>
+          <div class="composer-bar">
+            <label id="anonChip" class="anon-chip is-active">
+              <input type="checkbox" id="chkAnonymous" checked onchange="updateAnonUI()">
+              <i data-lucide="user" class="lucide-sm"></i>
+              <span data-i18n="chat.anonymousSend">匿名</span>
+            </label>
+            <input id="chatNick" class="nick-inline" value="匿名" data-i18n-placeholder="chat.nickPlaceholder" placeholder="昵称">
+            <span class="composer-hint" data-i18n="chat.enterHint">Enter 发送</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="snapLightbox" class="lightbox-backdrop" onclick="if(event.target===this)closeLightbox()">
+  <div class="lightbox-card">
+    <img id="lightboxImg" class="lightbox-img" src="" alt="">
+    <div class="lightbox-bar">
+      <span id="lightboxInfo" class="lightbox-info mono"></span>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <a id="lightboxDownload" class="btn btn-sm btn-pill" href="" download="">
+          <i data-lucide="download" class="lucide-sm"></i>
+          <span data-i18n="rec.download">保存</span>
+        </a>
+        <button type="button" class="btn btn-sm btn-pill" onclick="closeLightbox()">
+          <i data-lucide="x" class="lucide-sm"></i>
+          <span data-i18n="common.close">关闭</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="chatLogModal" class="lightbox-backdrop" onclick="if(event.target===this)closeChatLogModal()">
+  <div class="chatlog-modal-card">
+    <div class="chatlog-modal-head">
+      <span id="chatLogModalTitle" class="lightbox-info mono"></span>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <button type="button" class="btn btn-sm btn-pill" onclick="copyChatLogPreview()">
+          <i data-lucide="file-text" class="lucide-sm"></i>
+          <span data-i18n="chatlog.copy">复制</span>
+        </button>
+        <a id="chatLogModalDownload" class="btn btn-sm btn-pill" href="" download="">
+          <i data-lucide="download" class="lucide-sm"></i>
+          <span data-i18n="rec.download">保存</span>
+        </a>
+        <button type="button" class="btn btn-sm btn-pill" onclick="closeChatLogModal()">
+          <i data-lucide="x" class="lucide-sm"></i>
+          <span data-i18n="common.close">关闭</span>
+        </button>
+      </div>
+    </div>
+    <pre id="chatLogPre" class="chatlog-pre mono"></pre>
+  </div>
+</div>
+
+<div id="toast" class="toast-floating" role="status" aria-live="polite"></div>
+
+<script>
+const LUCIDE_ICONS = {
+  "arrow-down": '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  "arrow-right-left": '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+  "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  "camera": '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+  "check": '<path d="M20 6 9 17l-5-5"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "circle-dot": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
+  "cpu": '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+  "download": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  "external-link": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  "eye": '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  "film": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
+  "folder-archive": '<circle cx="15" cy="19" r="2"/><path d="M20.9 19.8A2 2 0 0 0 22 18V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h5.1"/><path d="M15 11v-1"/><path d="M15 17v-2"/>',
+  "folder-open": '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  "folder-symlink": '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h7"/><path d="m8 16 3-3-3-3"/>',
+  "gauge": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  "hard-drive": '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
+  "image": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  "minimize-2": '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>',
+  "moon": '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  "picture-in-picture-2": '<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>',
+  "panel-right": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  "pin": '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  "play": '<polygon points="6 3 20 12 6 21 6 3"/>',
+  "plug-zap": '<path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/>',
+  "radar": '<path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"/><path d="M4 6h.01"/><path d="M2.29 9.62A10 10 0 1 0 21.31 8.35"/><path d="M16.24 7.76A6 6 0 1 0 8.23 16.67"/><path d="M12 18h.01"/><path d="M17.99 11.66A6 6 0 0 1 15.77 16.67"/><circle cx="12" cy="12" r="2"/><path d="m13.41 10.59 5.66-5.66"/>',
+  "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  "save": '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
+  "search": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  "send": '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+  "settings-2": '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  "sliders-horizontal": '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  "sparkles": '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+  "square": '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+  "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  "trash-2": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+  "tv": '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>',
+  "user": '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  "volume-2": '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
+  "volume-x": '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',
+  "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
+};
+
+function refreshIcons() {
+  document.querySelectorAll('i[data-lucide]').forEach(el => {
+    const name = el.getAttribute('data-lucide');
+    const inner = LUCIDE_ICONS[name];
+    if (!inner) return;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const cls = el.getAttribute('class');
+    svg.setAttribute('class', cls ? `lucide ${cls}` : 'lucide');
+    const st = el.getAttribute('style');
+    if (st) svg.setAttribute('style', st);
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.innerHTML = inner;
+    el.replaceWith(svg);
+  });
+}
+
+const I18N = {
+  zh: {
+    pageTitle: 'TakedaLive - Picarto 直播观看/录制 & FC2 匿名聊天室',
+    'nav.live': '直播舞台',
+    'nav.vault': '录播库',
+    'nav.encoder': '压制与硬件设置',
+    'nav.theater': '展开/收起聊天室 (Alt+C)',
+    'nav.hideTray': '最小化到托盘后台蹲播',
+    'nav.theme': '切换深浅色主题',
+    'nav.lang': '切换语言 / Switch Language',
+    'common.openWeb': '打开原网页',
+    'common.close': '关闭',
+    'header.channelPlaceholder': '频道名',
+    'header.switchRefresh': '切换',
+    'header.reloadStream': '重载',
+    'header.startRec': '开始录制',
+    'header.stopRec': '停止录制',
+    'player.checkNow': '立即检测开播',
+    'player.backToLive': '返回直播',
+    'player.snapshot': '截图',
+    'player.snapshotHint': '高清无损 PNG 截图 (Alt+S)',
+    'player.liveSyncHint': '追到最新直播低延迟点 (L)',
+    'player.pipHint': '画中画播放 (P)',
+    'player.syncedLive': '已同步至最新直播点',
+    'player.muted': '已静音',
+    'player.unmuted': '已取消静音',
+    'player.pipUnsupported': '当前环境不支持画中画',
+    'player.recovering': '缓冲恢复...',
+    'player.fallbackMp4': 'HLS 连续失败，已自动切换至 MP4 直播流',
+    'player.loadingTitle': '正在加载 Picarto 直播信息...',
+    'player.loadingSub': '目标: https://picarto.tv/TakedaHiromitu01',
+    'player.offlineTitle': '{channel} 当前未开播',
+    'player.offlineLastLive': '上次直播时间: {time}（每 12 秒自动检测）',
+    'player.offlineAutoWait': '系统每 12 秒自动检测开播，开播后自动播放',
+    'stream.defaultTitle': '直播间与录制状态',
+    'stream.noTitle': '无标题',
+    'stream.node': '节点 {edge}',
+    'stream.lastLive': '上次开播 {time}',
+    'stream.refreshed': '刷新 {time}',
+    'stream.autoRecordShort': '开播自动录制',
+    'stream.weakNetShort': '弱网缓冲',
+    'stream.weakNetTitle': '弱网流畅缓冲模式',
+    'stream.weakNetDesc': '加大 HLS 预缓冲与重试退避，卡顿自动恢复并可在失败时回退 MP4 流',
+    'stream.hlsPlay': 'HLS',
+    'stream.mp4Play': 'MP4',
+    'tele.statusLabel': '录制文件 / 状态',
+    'tele.sizeLabel': '录制文件大小',
+    'tele.speedLabel': '写入速率 & 时长',
+    'tele.vaultLabel': '录播总占用',
+    'tele.idle': '待机中',
+    'tele.idleSub': '等待手动或自动开播录制',
+    'tele.recordingSub': '直录 MPEG-TS · 实时写入磁盘',
+    'tele.lastRecordedSub': '最近录制完成 · 已保存本地',
+    'tele.sizeLiveSub': '实时体积（每秒更新）',
+    'tele.sizeIdleSub': '当前 / 最近录制体积',
+    'tele.vaultEmpty': '0 个文件',
+    'tele.vaultFiles': '{count} 个录播文件',
+    'hw.detecting': '硬件检测中...',
+    'hw.gpuReady': '独显硬编: {enc}',
+    'hw.cpuMode': 'CPU 软编: {enc}',
+    'hw.detail': '显卡: {gpus} | H.264: {h264} / HEVC: {hevc}',
+    'live.checking': '检测中...',
+    'live.online': 'LIVE · {viewers} 观看',
+    'live.offline': '当前离线',
+    'vault.title': '录播与截图库',
+    'vault.tabRec': '录播',
+    'vault.tabSnap': '无损截图',
+    'vault.tabChat': '聊天记录',
+    'vault.searchPlaceholder': '搜索文件名...',
+    'vault.filterAll': '全部',
+    'snap.empty': '暂无截图，观看直播时点击「截图」或按 Alt+S 即可保存无损 PNG',
+    'snap.confirmDelete': '确定删除截图 {file} ?',
+    'snap.totalBadge': '{count} 张无损截图 · 共 {size}',
+    'chatlog.empty': '暂无保存的聊天记录',
+    'chatlog.totalBadge': '{count} 份聊天记录 · 共 {size}',
+    'chatlog.view': '查看',
+    'chatlog.copy': '复制',
+    'chatlog.copied': '已复制聊天记录到剪贴板',
+    'chatlog.confirmDelete': '确定删除聊天记录 {file} ?',
+    'window.pin': '置顶',
+    'window.pinned': '已置顶',
+    'window.pinHint': '一键窗口置顶 (Alt+T)',
+    'window.alwaysOnTop': '窗口一键置顶',
+    'window.alwaysOnTopDesc': '将 TakedaLive 固定在所有窗口最前，方便边画图或看网页边蹲播 (Alt+T)',
+    'tray.closeToTray': '关闭窗口时最小化到系统托盘后台蹲播',
+    'tray.closeToTrayDesc': '关闭按钮隐藏到右下角托盘继续检测开播，右键托盘可彻底退出',
+    'tray.notifyOnLive': '主播开播时弹出 Windows 桌面通知',
+    'tray.notifyOnLiveDesc': '检测到离线转开播时发送系统弹窗，点击通知可快速唤起窗口',
+    'tray.testNotify': '测试通知',
+    'rec.openDir': '打开文件夹',
+    'rec.refresh': '刷新',
+    'rec.colName': '文件名',
+    'rec.colSize': '文件大小',
+    'rec.colTime': '修改时间',
+    'rec.colActions': '操作',
+    'rec.empty': '暂无录播文件',
+    'rec.emptyFiltered': '未找到匹配的录播文件',
+    'rec.play': '播放',
+    'rec.compress': '压制MP4',
+    'rec.download': '保存',
+    'rec.delete': '删除',
+    'rec.totalBadge': '{count} 个文件 · 共 {size}',
+    'rec.confirmDelete': '确定删除 {file} ?',
+    'rec.lastError': '上次录制异常: {err}',
+    'encoder.title': '压制与硬件设置',
+    'encoder.subtitle': '自动识别独显硬编或 CPU 软编，最大限度保留画质与原声 AAC',
+    'encoder.heroWait': '正在探测可用 GPU 与 FFmpeg 编码器...',
+    'comp.jobTitle': '压缩任务',
+    'comp.hwTag': '独显硬编',
+    'comp.cpuTag': 'CPU 软编',
+    'comp.backendLabel': '编码设备策略',
+    'comp.backendDesc': '推荐自动识别，独显硬编不可用时自动回退至 CPU',
+    'comp.backendAutoTitle': '自动识别',
+    'comp.backendAutoDesc': '优先使用独显硬编，无独显或失败自动切换 CPU 软编',
+    'comp.backendGpuTitle': '强制独显硬编',
+    'comp.backendGpuDesc': 'NVENC / AMD AMF / Intel QSV，极速省电',
+    'comp.backendCpuTitle': '强制 CPU 软编',
+    'comp.backendCpuDesc': 'libx264 / libx265，同等体积下细节更极致',
+    'comp.codecLabel': '视频编码格式',
+    'comp.codecDesc': '音频默认 AAC 无损直通（不二次转码）',
+    'comp.codecH264Title': 'H.264 / AVC',
+    'comp.codecH264Desc': '兼容性最强，所有设备与剪辑软件直接播放（推荐）',
+    'comp.codecHevcTitle': 'H.265 / HEVC',
+    'comp.codecHevcDesc': '同等画质下体积再小约 35%，适合长期存档',
+    'comp.qualityLabel': '画质档位',
+    'comp.qualityDesc': '针对绘画直播线稿优化，保持清晰边缘与色彩',
+    'comp.qLosslessTitle': '视觉无损',
+    'comp.qLosslessDesc': 'CQP / CRF 17-19，线稿锐利，接近原画',
+    'comp.qHighTitle': '高画质',
+    'comp.qHighDesc': 'CQP / CRF 20-22，画质与体积均衡',
+    'comp.qBalancedTitle': '标准压缩',
+    'comp.qBalancedDesc': 'CQP / CRF 23-25，体积更小便于分享',
+    'comp.automationTitle': '自动化流程',
+    'comp.autoRecordDesc': '检测到 Picarto 主播开播后自动开始直录 MPEG-TS',
+    'comp.autoCompress': '录播结束后自动压缩为 MP4',
+    'comp.autoCompressDesc': '停止录制后立即按上述配置生成 faststart MP4',
+    'comp.deleteRaw': '压缩成功并校验后自动删除原始 .ts 文件',
+    'comp.deleteRawDesc': '节省磁盘空间；关闭时将同时保留 .ts 与 .mp4',
+    'comp.doneRatio': '压缩完成 · 输出 {out} / 原文件 {in}（体积 {pct}%）',
+    'comp.runningInfo': '正在压缩 · 已输出 {out} / 原文件 {in}',
+    'comp.cancel': '取消压制',
+    'comp.cancelled': '已取消压制（原始 .ts 文件已保留）',
+    'comp.queuedLabel': '排队中 ({count})',
+    'comp.clearQueue': '清空',
+    'comp.enqueued': '已加入压制队列: {file}（队列 {count} 项）',
+    'comp.alreadyQueued': '该文件正在压制或已在队列中',
+    'comp.cancelSent': '已取消压制任务',
+    'comp.queueCleared': '已清空 {count} 个排队任务',
+    'chat.title': '实时聊天',
+    'chat.roomSettings': '切换房间 / 设置',
+    'chat.resizeHint': '拖动调整聊天栏宽度',
+    'chat.roomPlaceholder': '房间号',
+    'chat.switchRoom': '切房',
+    'chat.reconnect': '重连',
+    'chat.saveLog': '保存当前聊天记录',
+    'chat.autoSaveShort': '自动保存',
+    'chat.exportTxt': '导出 TXT',
+    'chat.exportJson': 'JSON',
+    'chat.openLogsDir': '打开目录',
+    'chat.autoSaveTitle': '自动实时保存聊天室记录',
+    'chat.autoSaveDesc': '按日期自动写入 chat_logs 目录（UTF-8 文本），重开或清屏不丢失',
+    'chat.hostSoundOn': '主播发言提示音：已开启',
+    'chat.hostSoundOff': '主播发言提示音：已静音',
+    'chat.hostSoundTitle': '聊天室主播发言提示音',
+    'chat.hostSoundDesc': '当主播在 FC2 聊天室发送新消息时播放清脆提示音（带防刷屏冷却）',
+    'chat.testSound': '试听',
+    'chat.nickPlaceholder': '昵称',
+    'chat.anonymousSend': '匿名',
+    'chat.hostBadge': '主播',
+    'chat.jumpLatest': '回到底部',
+    'chat.enterHint': 'Enter 发送',
+    'chat.inputPlaceholder': '发条弹幕聊聊吧，回车匿名发送...',
+    'chat.send': '发送',
+    'chat.anonBadge': '匿名',
+    'chat.anonUser': '匿名',
+    'chat.sysUser': '系统',
+    'chat.adminNotice': 'FC2公告',
+    'chat.sysConnected': '已成功接入 FC2 聊天室 {room}（匿名模式就绪）',
+    'chat.connectingInit': '正在连接聊天室...',
+    'chat.detail_connected': '已接入房间 {room}（支持匿名聊天）',
+    'chat.detail_waiting_online': '聊天室 {room} 当前未开播，每 10 秒自动重连...',
+    'chat.detail_connecting': '正在连接房间 {room}...',
+    'chat.detail_error': '连接房间 {room} 失败，正在自动重试...',
+    'chat.detail_disconnected': '连接已断开，正在重连...',
+    'err.emptyComment': '消息内容不能为空',
+    'err.offline': '聊天室当前离线/未连接，待开播接入后即可发言',
+    'err.disconnected': '聊天室连接已断开，正在重连...',
+    'err.timeout': '发送超时，服务器未响应',
+    'err.rateLimited': '发言太快了，请稍后再试 (code 98)',
+    'err.rejected': '服务器拒绝了消息 (status={code})',
+    'err.notRunning': '聊天室后台服务未运行',
+    'toast.reloaded': '已重新加载直播流',
+    'toast.modeSwitched': '切换播放协议为 {mode}',
+    'toast.playingLocal': '正在播放本地录播: {file}',
+    'toast.backToLive': '已返回直播舞台',
+    'toast.channelLive': '{channel} 正在直播中',
+    'toast.channelOffline': '{channel} 当前离线',
+    'toast.channelSwitched': '已切换到 Picarto 频道: {channel}',
+    'toast.switchFailed': '切换失败',
+    'toast.settingsSaved': '录制与压缩设置已更新',
+    'toast.recStarted': '开始录制: {file}',
+    'toast.recStartFailed': '启动录制失败',
+    'toast.recStopped': '已停止录制（如开启自动压缩，将立即转码 MP4）',
+    'toast.stopFailed': '停止失败',
+    'toast.compStarted': '已启动高质量 MP4 压缩: {file}',
+    'toast.compFailed': '启动压缩失败',
+    'toast.deleted': '已删除 {file}',
+    'toast.openDirFailed': '无法打开录播目录',
+    'toast.snapSaved': '无损截图已保存: {file} ({res}, {size})',
+    'toast.snapNoFrame': '当前无可用视频画面，无法截图',
+    'toast.snapFailed': '截图保存失败',
+    'toast.snapDeleted': '已删除截图 {file}',
+    'toast.trayHidden': '已转入系统托盘后台蹲播',
+    'toast.trayUnavailable': '当前无头模式不支持系统托盘',
+    'toast.notifySent': '已发送测试桌面通知',
+    'toast.liveAlert': '{channel} 已开播！',
+    'toast.sendFailed': '发送失败',
+    'toast.chatSwitched': '切换 FC2 聊天室至 {room}',
+    'toast.chatReconnecting': '正在重连 FC2 聊天室...',
+    'toast.pinnedOn': '已开启窗口置顶 (Alt+T)',
+    'toast.pinnedOff': '已取消窗口置顶',
+    'toast.chatLogSaved': '聊天记录已保存: {file}（{count} 条）',
+    'toast.chatLogEmpty': '当前会话暂无可保存的聊天消息',
+    'toast.chatLogFailed': '保存聊天记录失败',
+    'toast.chatLogDeleted': '已删除聊天记录 {file}',
+    'toast.openChatLogsFailed': '无法打开聊天记录目录',
+    'toast.hostSoundOn': '已开启主播发言提示音',
+    'toast.hostSoundOff': '已静音主播发言提示音',
+    'toast.weakNetOn': '已开启弱网流畅缓冲模式',
+    'toast.weakNetOff': '已切换至低延迟模式',
+    'update.title': '软件自动更新',
+    'update.subtitle': '支持 GitHub Releases（owner/repo）或自定义 update.json 清单，更新后自动保留配置与记录',
+    'update.urlPlaceholder': 'owner/repo 或 https://example.com/update.json',
+    'update.autoCheck': '启动时自动检查更新',
+    'update.autoCheckDesc': '仅在填写更新源后于启动 4 秒时静默检查，不打断观看',
+    'update.check': '检查更新',
+    'update.download': '下载更新',
+    'update.apply': '重启安装',
+    'update.cancel': '取消',
+    'update.openRelease': '打开版本页面',
+    'update.availableTitle': '发现新版本',
+    'update.readyTitle': '更新已就绪',
+    'update.statusIdle': '待检查',
+    'update.statusUnconfigured': '未配置更新源',
+    'update.statusChecking': '检查中...',
+    'update.statusUpToDate': '已是最新',
+    'update.statusAvailable': '有新版本',
+    'update.statusDownloading': '下载中',
+    'update.statusReady': '待重启安装',
+    'update.statusApplying': '正在更新...',
+    'update.statusError': '更新失败',
+    'update.errEmptyUrl': '请先填写 GitHub 仓库（owner/repo）或 update.json 地址',
+    'update.errInvalidUrl': '更新源地址格式无效',
+    'update.errNoAsset': '该版本未包含 Windows .exe / .zip 安装包',
+    'update.errSha256': 'SHA-256 校验失败，已丢弃文件',
+    'update.errInvalidPkg': '下载文件格式无效',
+    'update.errRecording': '当前正在录制，请先停止录制再更新',
+    'update.toastUpToDate': '当前已是最新版本 v{ver}',
+    'update.toastAvailable': '发现新版本 v{ver}',
+    'update.toastReady': '新版本已下载并校验完成，点击重启安装',
+    'update.toastCancelled': '已取消更新下载',
+    'update.toastApplying': '正在重启并替换主程序...'
+  },
+  en: {
+    pageTitle: 'TakedaLive - Picarto Live Player/Recorder & FC2 Anonymous Chat',
+    'nav.live': 'Live Stage',
+    'nav.vault': 'Recordings Vault',
+    'nav.encoder': 'Encoder & Settings',
+    'nav.theater': 'Toggle Chat Panel (Alt+C)',
+    'nav.hideTray': 'Minimize to System Tray',
+    'nav.theme': 'Toggle Light / Dark Theme',
+    'nav.lang': 'Switch Language / 切换语言',
+    'common.openWeb': 'Open Web',
+    'common.close': 'Close',
+    'header.channelPlaceholder': 'Channel',
+    'header.switchRefresh': 'Switch',
+    'header.reloadStream': 'Reload',
+    'header.startRec': 'Record',
+    'header.stopRec': 'Stop Rec',
+    'player.checkNow': 'Check Live Now',
+    'player.backToLive': 'Back to Live',
+    'player.snapshot': 'Shot',
+    'player.snapshotHint': 'Lossless PNG Snapshot (Alt+S)',
+    'player.liveSyncHint': 'Jump to Live Edge (L)',
+    'player.pipHint': 'Picture-in-Picture (P)',
+    'player.syncedLive': 'Synced to live edge',
+    'player.muted': 'Muted',
+    'player.unmuted': 'Unmuted',
+    'player.pipUnsupported': 'Picture-in-Picture is not supported here',
+    'player.recovering': 'Recovering...',
+    'player.fallbackMp4': 'HLS failed repeatedly; switched to MP4 fallback stream',
+    'player.loadingTitle': 'Loading Picarto stream status...',
+    'player.loadingSub': 'Target: https://picarto.tv/TakedaHiromitu01',
+    'player.offlineTitle': '{channel} is Offline',
+    'player.offlineLastLive': 'Last live: {time} (auto-checking every 12s)',
+    'player.offlineAutoWait': 'Auto-checking every 12s; playback starts automatically when live',
+    'stream.defaultTitle': 'Stream & Recording Telemetry',
+    'stream.noTitle': 'Untitled Stream',
+    'stream.node': 'Edge {edge}',
+    'stream.lastLive': 'Last live {time}',
+    'stream.refreshed': 'Updated {time}',
+    'stream.autoRecordShort': 'Auto-record',
+    'stream.weakNetShort': 'Smooth Buf',
+    'stream.weakNetTitle': 'Weak-Network Smooth Buffering',
+    'stream.weakNetDesc': 'Larger HLS buffer & retry backoff with auto-recovery and MP4 fallback',
+    'stream.hlsPlay': 'HLS',
+    'stream.mp4Play': 'MP4',
+    'tele.statusLabel': 'Recording / Status',
+    'tele.sizeLabel': 'Recording Size',
+    'tele.speedLabel': 'Write Speed & Time',
+    'tele.vaultLabel': 'Vault Storage',
+    'tele.idle': 'Idle',
+    'tele.idleSub': 'Ready for manual or auto-live recording',
+    'tele.recordingSub': 'Direct MPEG-TS capture · writing live',
+    'tele.lastRecordedSub': 'Last recording saved on disk',
+    'tele.sizeLiveSub': 'Live file size (1s refresh)',
+    'tele.sizeIdleSub': 'Current / last recorded file size',
+    'tele.vaultEmpty': '0 files',
+    'tele.vaultFiles': '{count} recording files',
+    'hw.detecting': 'Detecting GPU...',
+    'hw.gpuReady': 'GPU: {enc}',
+    'hw.cpuMode': 'CPU: {enc}',
+    'hw.detail': 'GPU: {gpus} | H.264: {h264} / HEVC: {hevc}',
+    'live.checking': 'Checking...',
+    'live.online': 'LIVE · {viewers} viewers',
+    'live.offline': 'Offline',
+    'vault.title': 'Recordings & Snapshots',
+    'vault.tabRec': 'Recordings',
+    'vault.tabSnap': 'Snapshots',
+    'vault.tabChat': 'Chat Logs',
+    'vault.searchPlaceholder': 'Filter file names...',
+    'vault.filterAll': 'All',
+    'snap.empty': 'No snapshots yet — click Shot or press Alt+S during playback for lossless PNG',
+    'snap.confirmDelete': 'Delete snapshot {file} ?',
+    'snap.totalBadge': '{count} snapshots · {size} total',
+    'chatlog.empty': 'No saved chat logs yet',
+    'chatlog.totalBadge': '{count} chat logs · {size} total',
+    'chatlog.view': 'View',
+    'chatlog.copy': 'Copy',
+    'chatlog.copied': 'Chat log copied to clipboard',
+    'chatlog.confirmDelete': 'Delete chat log {file} ?',
+    'window.pin': 'Pin',
+    'window.pinned': 'Pinned',
+    'window.pinHint': 'Pin Window on Top (Alt+T)',
+    'window.alwaysOnTop': 'Always on Top',
+    'window.alwaysOnTopDesc': 'Keep TakedaLive pinned above all other windows while multitasking (Alt+T)',
+    'tray.closeToTray': 'Minimize to system tray when closing window',
+    'tray.closeToTrayDesc': 'Keep monitoring live status in background; right-click tray icon to quit',
+    'tray.notifyOnLive': 'Show Windows desktop alert when stream goes live',
+    'tray.notifyOnLiveDesc': 'Send a native notification on offline-to-live transition; click to focus',
+    'tray.testNotify': 'Test Alert',
+    'rec.openDir': 'Open Folder',
+    'rec.refresh': 'Refresh',
+    'rec.colName': 'File Name',
+    'rec.colSize': 'Size',
+    'rec.colTime': 'Modified',
+    'rec.colActions': 'Actions',
+    'rec.empty': 'No recordings yet',
+    'rec.emptyFiltered': 'No matching recordings found',
+    'rec.play': 'Play',
+    'rec.compress': 'Compress',
+    'rec.download': 'Save',
+    'rec.delete': 'Delete',
+    'rec.totalBadge': '{count} files · {size} total',
+    'rec.confirmDelete': 'Delete {file} ?',
+    'rec.lastError': 'Last recording error: {err}',
+    'encoder.title': 'Encoder & Compression',
+    'encoder.subtitle': 'Auto-detects discrete GPU or CPU with visually lossless quality and AAC passthrough',
+    'encoder.heroWait': 'Probing available GPUs and FFmpeg encoders...',
+    'comp.jobTitle': 'Compression Task',
+    'comp.hwTag': 'GPU',
+    'comp.cpuTag': 'CPU',
+    'comp.backendLabel': 'Encoder Device Policy',
+    'comp.backendDesc': 'Auto is recommended; gracefully falls back to CPU if GPU fails',
+    'comp.backendAutoTitle': 'Auto Detect',
+    'comp.backendAutoDesc': 'Prefer discrete GPU hardware encoding, fallback to CPU',
+    'comp.backendGpuTitle': 'Force GPU',
+    'comp.backendGpuDesc': 'NVENC / AMD AMF / Intel QSV for fastest speed',
+    'comp.backendCpuTitle': 'Force CPU',
+    'comp.backendCpuDesc': 'libx264 / libx265 for maximum detail per megabyte',
+    'comp.codecLabel': 'Video Codec',
+    'comp.codecDesc': 'Audio uses lossless AAC passthrough by default',
+    'comp.codecH264Title': 'H.264 / AVC',
+    'comp.codecH264Desc': 'Best compatibility across devices and editors (Recommended)',
+    'comp.codecHevcTitle': 'H.265 / HEVC',
+    'comp.codecHevcDesc': '~35% smaller at equal visual quality, ideal for archiving',
+    'comp.qualityLabel': 'Quality Preset',
+    'comp.qualityDesc': 'Tuned for sharp illustration lineart and clean color fidelity',
+    'comp.qLosslessTitle': 'Visually Lossless',
+    'comp.qLosslessDesc': 'CQP / CRF 17-19, crisp lineart near source quality',
+    'comp.qHighTitle': 'High Quality',
+    'comp.qHighDesc': 'CQP / CRF 20-22, balanced quality and size',
+    'comp.qBalancedTitle': 'Balanced',
+    'comp.qBalancedDesc': 'CQP / CRF 23-25, smaller size for easy sharing',
+    'comp.automationTitle': 'Automation',
+    'comp.autoRecordDesc': 'Automatically start lossless MPEG-TS capture when live',
+    'comp.autoCompress': 'Auto-compress to MP4 after recording stops',
+    'comp.autoCompressDesc': 'Generate a faststart MP4 using the selected preset above',
+    'comp.deleteRaw': 'Delete raw .ts file after MP4 compression succeeds',
+    'comp.deleteRawDesc': 'Save disk space; turn off to keep both .ts and .mp4',
+    'comp.doneRatio': 'Completed · {out} / {in} ({pct}% of raw size)',
+    'comp.runningInfo': 'Encoding · {out} written / {in} raw',
+    'comp.cancel': 'Cancel',
+    'comp.cancelled': 'Compression cancelled (raw .ts file preserved)',
+    'comp.queuedLabel': 'Queued ({count})',
+    'comp.clearQueue': 'Clear',
+    'comp.enqueued': 'Queued for compression: {file} ({count} pending)',
+    'comp.alreadyQueued': 'File is already encoding or queued',
+    'comp.cancelSent': 'Compression task cancelled',
+    'comp.queueCleared': 'Cleared {count} queued jobs',
+    'chat.title': 'Live Chat',
+    'chat.roomSettings': 'Switch Room / Settings',
+    'chat.resizeHint': 'Drag to resize chat width',
+    'chat.roomPlaceholder': 'Room ID',
+    'chat.switchRoom': 'Switch',
+    'chat.reconnect': 'Reconnect',
+    'chat.saveLog': 'Save Chat History',
+    'chat.autoSaveShort': 'Auto-save',
+    'chat.exportTxt': 'Export TXT',
+    'chat.exportJson': 'JSON',
+    'chat.openLogsDir': 'Open Folder',
+    'chat.autoSaveTitle': 'Auto-save chatroom logs to disk',
+    'chat.autoSaveDesc': 'Continuously appends daily UTF-8 logs into chat_logs so history survives restarts',
+    'chat.hostSoundOn': 'Host message chime: ON',
+    'chat.hostSoundOff': 'Host message chime: MUTED',
+    'chat.hostSoundTitle': 'Host message alert chime',
+    'chat.hostSoundDesc': 'Play a soft two-tone chime when the broadcaster sends a message in chat',
+    'chat.testSound': 'Test',
+    'chat.nickPlaceholder': 'Alias',
+    'chat.anonymousSend': 'Anon',
+    'chat.hostBadge': 'Host',
+    'chat.jumpLatest': 'Jump to latest',
+    'chat.enterHint': 'Enter to send',
+    'chat.inputPlaceholder': 'Send a message anonymously...',
+    'chat.send': 'Send',
+    'chat.anonBadge': 'Anon',
+    'chat.anonUser': 'Anonymous',
+    'chat.sysUser': 'System',
+    'chat.adminNotice': 'FC2 Notice',
+    'chat.sysConnected': 'Connected to FC2 chatroom {room} (anonymous mode ready)',
+    'chat.connectingInit': 'Connecting to chatroom...',
+    'chat.detail_connected': 'Connected to room {room} (anonymous chat ready)',
+    'chat.detail_waiting_online': 'Room {room} is offline; retrying every 10s...',
+    'chat.detail_connecting': 'Connecting to room {room}...',
+    'chat.detail_error': 'Failed to connect room {room}; retrying...',
+    'chat.detail_disconnected': 'Disconnected; reconnecting...',
+    'err.emptyComment': 'Message cannot be empty',
+    'err.offline': 'Chatroom is currently offline / not connected',
+    'err.disconnected': 'Chatroom disconnected; reconnecting...',
+    'err.timeout': 'Send timed out (no response from server)',
+    'err.rateLimited': 'Sending too fast, please wait (code 98)',
+    'err.rejected': 'Server rejected comment (status={code})',
+    'err.notRunning': 'Chat background service is not running',
+    'toast.reloaded': 'Stream reloaded',
+    'toast.modeSwitched': 'Switched playback protocol to {mode}',
+    'toast.playingLocal': 'Playing local recording: {file}',
+    'toast.backToLive': 'Returned to live stage',
+    'toast.channelLive': '{channel} is LIVE now',
+    'toast.channelOffline': '{channel} is offline',
+    'toast.channelSwitched': 'Switched Picarto channel to {channel}',
+    'toast.switchFailed': 'Failed to switch channel',
+    'toast.settingsSaved': 'Recording & compression settings saved',
+    'toast.recStarted': 'Recording started: {file}',
+    'toast.recStartFailed': 'Failed to start recording',
+    'toast.recStopped': 'Recording stopped (auto-MP4 compression starts if enabled)',
+    'toast.stopFailed': 'Failed to stop recording',
+    'toast.compStarted': 'Started MP4 compression: {file}',
+    'toast.compFailed': 'Failed to start compression',
+    'toast.deleted': 'Deleted {file}',
+    'toast.openDirFailed': 'Could not open recordings folder',
+    'toast.snapSaved': 'Lossless snapshot saved: {file} ({res}, {size})',
+    'toast.snapNoFrame': 'No active video frame available to capture',
+    'toast.snapFailed': 'Failed to save snapshot',
+    'toast.snapDeleted': 'Deleted snapshot {file}',
+    'toast.trayHidden': 'Minimized to system tray',
+    'toast.trayUnavailable': 'System tray unavailable in headless mode',
+    'toast.notifySent': 'Test desktop alert sent',
+    'toast.liveAlert': '{channel} is LIVE now!',
+    'toast.sendFailed': 'Failed to send message',
+    'toast.chatSwitched': 'Switched FC2 chat room to {room}',
+    'toast.chatReconnecting': 'Reconnecting FC2 chat...',
+    'toast.pinnedOn': 'Window pinned on top (Alt+T)',
+    'toast.pinnedOff': 'Window unpinned',
+    'toast.chatLogSaved': 'Chat log saved: {file} ({count} messages)',
+    'toast.chatLogEmpty': 'No chat messages to save yet',
+    'toast.chatLogFailed': 'Failed to save chat log',
+    'toast.chatLogDeleted': 'Deleted chat log {file}',
+    'toast.openChatLogsFailed': 'Could not open chat logs folder',
+    'toast.hostSoundOn': 'Host message chime enabled',
+    'toast.hostSoundOff': 'Host message chime muted',
+    'toast.weakNetOn': 'Weak-network smooth buffering enabled',
+    'toast.weakNetOff': 'Switched to low-latency playback mode',
+    'update.title': 'Software Auto-Update',
+    'update.subtitle': 'Supports GitHub Releases (owner/repo) or custom update.json; preserves config and logs',
+    'update.urlPlaceholder': 'owner/repo or https://example.com/update.json',
+    'update.autoCheck': 'Check for updates on startup',
+    'update.autoCheckDesc': 'Silently checks 4s after launch only when an update source is configured',
+    'update.check': 'Check Now',
+    'update.download': 'Download',
+    'update.apply': 'Restart & Install',
+    'update.cancel': 'Cancel',
+    'update.openRelease': 'Open Release Page',
+    'update.availableTitle': 'Update Available',
+    'update.readyTitle': 'Update Ready',
+    'update.statusIdle': 'Idle',
+    'update.statusUnconfigured': 'No Source',
+    'update.statusChecking': 'Checking...',
+    'update.statusUpToDate': 'Up to Date',
+    'update.statusAvailable': 'Update Ready',
+    'update.statusDownloading': 'Downloading',
+    'update.statusReady': 'Ready to Install',
+    'update.statusApplying': 'Applying...',
+    'update.statusError': 'Error',
+    'update.errEmptyUrl': 'Enter a GitHub repo (owner/repo) or update.json URL first',
+    'update.errInvalidUrl': 'Invalid update source URL',
+    'update.errNoAsset': 'No Windows .exe / .zip asset found in this release',
+    'update.errSha256': 'SHA-256 verification failed; file discarded',
+    'update.errInvalidPkg': 'Downloaded package failed format validation',
+    'update.errRecording': 'Stop active recording before updating',
+    'update.toastUpToDate': 'You are on the latest version v{ver}',
+    'update.toastAvailable': 'New version v{ver} is available',
+    'update.toastReady': 'Update downloaded & verified. Click Restart & Install.',
+    'update.toastCancelled': 'Update download cancelled',
+    'update.toastApplying': 'Restarting to install update...'
+  }
+};
+
+let currentLang = localStorage.getItem('takedalive_lang') || 'zh';
+if (currentLang !== 'zh' && currentLang !== 'en') currentLang = 'zh';
+
+let currentTheme = localStorage.getItem('takedalive_theme') || 'light';
+if (currentTheme !== 'light' && currentTheme !== 'dark') currentTheme = 'light';
+
+let currentView = 'live';
+let vaultTab = 'recordings';
+let recFilter = 'all';
+let selectedBackend = 'auto';
+let selectedCodec = 'h264';
+let selectedQuality = 'lossless_visual';
+
+let hls = null;
+let playbackMode = 'hls';
+let currentPlayingLive = false;
+let currentPlayingLocal = null;
+
+let lastHardware = null;
+let lastPicarto = null;
+let lastRecorder = null;
+let lastCompression = null;
+let lastCompressionQueue = [];
+let lastRecordings = [];
+let lastRecordingsDir = 'recordings';
+let lastSnapshots = [];
+let lastSnapshotsDir = 'snapshots';
+let lastChatLogs = [];
+let lastChatLogsDir = 'chat_logs';
+let alwaysOnTopState = false;
+let hostMsgSoundEnabled = true;
+let weakNetworkMode = true;
+let lastHostChimeAt = 0;
+let audioCtx = null;
+let lastProgressAt = 0;
+let stallRecovering = false;
+let fatalNetRetries = 0;
+let fatalMediaRecoverAt = 0;
+let lastChatState = null;
+let lastUpdateState = null;
+let updateBannerDismissed = false;
+let chatHistoryCache = [];
+let chatAutoScroll = true;
+
+let sendingChat = false;
+let wsConnectedBefore = false;
+let wsReconnectTimer = null;
+
+function t(key, vars = {}) {
+  const dict = I18N[currentLang] || I18N.zh;
+  let str = dict[key] || I18N.zh[key] || key;
+  for (const [k, v] of Object.entries(vars)) {
+    str = str.replaceAll(`{${k}}`, v ?? '');
+  }
+  return str;
+}
+
+function esc(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtBytes(b) {
+  if (!b) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0, v = b;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return v.toFixed(i === 0 ? 0 : 2) + ' ' + units[i];
+}
+
+function fmtTime(sec) {
+  const sTot = Number(sec || 0);
+  const h = Math.floor(sTot / 3600);
+  const m = Math.floor((sTot % 3600) / 60);
+  const s = sTot % 60;
+  return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => { el.classList.remove('show'); }, 3200);
+}
+
+function localizeError(raw) {
+  const s = String(raw || '');
+  if (!s) return t('toast.sendFailed');
+  if (s.includes('FC2_EMPTY_COMMENT') || s.includes('不能为空')) return t('err.emptyComment');
+  if (s.includes('FC2_OFFLINE') || s.includes('离线/未连接')) return t('err.offline');
+  if (s.includes('FC2_SEND_TIMEOUT')) return t('err.timeout');
+  if (s.includes('FC2_DISCONNECTED')) return t('err.disconnected');
+  if (s.includes('FC2_NOT_RUNNING')) return t('err.notRunning');
+  const m = s.match(/FC2_SEND_REJECTED:(-?\d+)/);
+  if (m) {
+    if (m[1] === '98') return t('err.rateLimited');
+    return t('err.rejected', { code: m[1] });
+  }
+  return s;
+}
+
+const AUTHOR_COLORS_LIGHT = ['#0284c7', '#db2777', '#7c3aed', '#059669', '#d97706', '#2563eb', '#e11d48'];
+const AUTHOR_COLORS_DARK = ['#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fbbf24', '#60a5fa', '#fb7185'];
+function authorColor(name) {
+  const palette = currentTheme === 'dark' ? AUTHOR_COLORS_DARK : AUTHOR_COLORS_LIGHT;
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = ((h << 5) - h + name.charCodeAt(i)) | 0;
+  return palette[Math.abs(h) % palette.length];
+}
+
+/* Theme, View, Theater Mode & Resizable Chat */
+function setTheme(theme) {
+  currentTheme = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', currentTheme);
+  localStorage.setItem('takedalive_theme', currentTheme);
+  rerenderChatHistory();
+}
+
+function toggleTheme() {
+  setTheme(currentTheme === 'dark' ? 'light' : 'dark');
+}
+
+function switchView(view) {
+  currentView = view;
+  ['live', 'vault', 'encoder'].forEach(v => {
+    const cap = v.charAt(0).toUpperCase() + v.slice(1);
+    document.getElementById('railBtn' + cap).classList.toggle('active', v === view);
+    document.getElementById('view' + cap).classList.toggle('active', v === view);
+  });
+}
+
+function toggleChatDock(forceState) {
+  const shell = document.getElementById('appShell');
+  const nextCollapsed = typeof forceState === 'boolean' ? forceState : !shell.classList.contains('chat-collapsed');
+  shell.classList.toggle('chat-collapsed', nextCollapsed);
+  document.getElementById('railBtnChat').classList.toggle('active', !nextCollapsed);
+  localStorage.setItem('takedalive_chat_collapsed', nextCollapsed ? '1' : '0');
+}
+
+function initChatResizer() {
+  const savedW = parseInt(localStorage.getItem('takedalive_chat_width') || '360', 10);
+  if (!Number.isNaN(savedW)) {
+    const clamped = Math.max(300, Math.min(500, savedW));
+    document.documentElement.style.setProperty('--chat-width', clamped + 'px');
+  }
+  const resizer = document.getElementById('chatResizer');
+  const shell = document.getElementById('appShell');
+  let dragging = false;
+  resizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    resizer.classList.add('dragging');
+    shell.classList.add('is-resizing');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const width = Math.max(300, Math.min(500, window.innerWidth - e.clientX));
+    document.documentElement.style.setProperty('--chat-width', width + 'px');
+    localStorage.setItem('takedalive_chat_width', String(width));
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    resizer.classList.remove('dragging');
+    shell.classList.remove('is-resizing');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+}
+
+/* Language */
+function toggleLang() {
+  setLang(currentLang === 'zh' ? 'en' : 'zh');
+}
+
+function setLang(lang, persist = true) {
+  currentLang = lang === 'en' ? 'en' : 'zh';
+  localStorage.setItem('takedalive_lang', currentLang);
+  applyStaticI18n();
+  if (lastHardware) renderHardware(lastHardware);
+  if (lastPicarto) renderPicarto(lastPicarto, false);
+  if (lastRecorder) renderRecorder(lastRecorder);
+  if (lastCompression) renderCompression(lastCompression);
+  renderCompressionQueue(lastCompressionQueue);
+  renderRecordings(lastRecordings);
+  renderSnapshots(lastSnapshots);
+  renderChatLogs(lastChatLogs);
+  renderAlwaysOnTop(alwaysOnTopState);
+  renderHostSoundUI();
+  if (lastUpdateState) renderUpdateState(lastUpdateState);
+  updateVaultSummary();
+  if (lastChatState) renderChatState(lastChatState);
+  rerenderChatHistory();
+  refreshIcons();
+  if (persist) {
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ui_lang: currentLang })
+    }).catch(() => {});
+  }
+}
+
+function applyStaticI18n() {
+  document.documentElement.lang = currentLang === 'en' ? 'en' : 'zh-CN';
+  document.title = t('pageTitle');
+  document.getElementById('railLangLabel').textContent = currentLang === 'en' ? '中' : 'EN';
+
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = t(key);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key) el.setAttribute('placeholder', t(key));
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => {
+    const key = el.getAttribute('data-i18n-title');
+    if (key) el.setAttribute('title', t(key));
+  });
+
+  const nickEl = document.getElementById('chatNick');
+  if (currentLang === 'en' && nickEl.value === '匿名') nickEl.value = 'Anon';
+  else if (currentLang === 'zh' && nickEl.value === 'Anon') nickEl.value = '匿名';
+
+  document.getElementById('recDirPath').textContent =
+    vaultTab === 'snapshots' ? lastSnapshotsDir
+    : (vaultTab === 'chatlogs' ? lastChatLogsDir : lastRecordingsDir);
+}
+
+/* Encoder Radio Cards */
+function applyRadioSelections() {
+  document.querySelectorAll('[data-backend]').forEach(el => {
+    el.classList.toggle('is-selected', el.getAttribute('data-backend') === selectedBackend);
+  });
+  document.querySelectorAll('[data-codec]').forEach(el => {
+    el.classList.toggle('is-selected', el.getAttribute('data-codec') === selectedCodec);
+  });
+  document.querySelectorAll('[data-quality]').forEach(el => {
+    el.classList.toggle('is-selected', el.getAttribute('data-quality') === selectedQuality);
+  });
+}
+
+function selectBackend(val) {
+  selectedBackend = val;
+  applyRadioSelections();
+  saveSettings();
+}
+function selectCodec(val) {
+  selectedCodec = val;
+  applyRadioSelections();
+  saveSettings();
+}
+function selectQuality(val) {
+  selectedQuality = val;
+  applyRadioSelections();
+  saveSettings();
+}
+function syncAutoRecordFrom(sourceEl) {
+  const checked = !!sourceEl.checked;
+  document.getElementById('chkAutoRecord').checked = checked;
+  document.getElementById('chkAutoRecordSettings').checked = checked;
+}
+function syncAutoSaveChatFrom(sourceEl) {
+  const checked = !!sourceEl.checked;
+  const d = document.getElementById('chkAutoSaveChatDrawer');
+  const s = document.getElementById('chkAutoSaveChatSettings');
+  if (d) d.checked = checked;
+  if (s) s.checked = checked;
+}
+
+/* Host Message Alert Chime (Web Audio API, zero external assets) */
+function ensureAudioContext() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function playHostChime(force = false) {
+  const now = Date.now();
+  if (!force && now - lastHostChimeAt < 1200) return;
+  lastHostChimeAt = now;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  const t0 = ctx.currentTime + 0.01;
+  const notes = [
+    { freq: 1318.51, start: 0.0, dur: 0.19, type: 'sine', peak: 0.18 },
+    { freq: 1760.00, start: 0.095, dur: 0.28, type: 'sine', peak: 0.20 },
+    { freq: 2637.02, start: 0.095, dur: 0.18, type: 'triangle', peak: 0.035 }
+  ];
+  notes.forEach(n => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = n.type;
+    osc.frequency.setValueAtTime(n.freq, t0 + n.start);
+    gain.gain.setValueAtTime(0.0001, t0 + n.start);
+    gain.gain.linearRampToValueAtTime(n.peak, t0 + n.start + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.start + n.dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0 + n.start);
+    osc.stop(t0 + n.start + n.dur + 0.02);
+  });
+
+  const btn = document.getElementById('btnHostSound');
+  if (btn) {
+    btn.classList.remove('is-pinging');
+    void btn.offsetWidth;
+    btn.classList.add('is-pinging');
+  }
+}
+
+function renderHostSoundUI() {
+  const btn = document.getElementById('btnHostSound');
+  const chk = document.getElementById('chkHostMsgSound');
+  if (btn) {
+    btn.classList.toggle('is-active', hostMsgSoundEnabled);
+    btn.classList.toggle('is-muted', !hostMsgSoundEnabled);
+    btn.setAttribute('title', hostMsgSoundEnabled ? t('chat.hostSoundOn') : t('chat.hostSoundOff'));
+  }
+  if (chk) chk.checked = hostMsgSoundEnabled;
+}
+
+function syncHostSoundFrom(sourceEl) {
+  hostMsgSoundEnabled = !!sourceEl.checked;
+  renderHostSoundUI();
+}
+
+function toggleHostMsgSound() {
+  hostMsgSoundEnabled = !hostMsgSoundEnabled;
+  renderHostSoundUI();
+  saveSettings();
+  toast(hostMsgSoundEnabled ? t('toast.hostSoundOn') : t('toast.hostSoundOff'));
+  if (hostMsgSoundEnabled) playHostChime(true);
+}
+
+function syncWeakNetFrom(sourceEl) {
+  weakNetworkMode = !!sourceEl.checked;
+  const a = document.getElementById('chkWeakNet');
+  const b = document.getElementById('chkWeakNetSettings');
+  if (a) a.checked = weakNetworkMode;
+  if (b) b.checked = weakNetworkMode;
+  toast(weakNetworkMode ? t('toast.weakNetOn') : t('toast.weakNetOff'));
+}
+
+function isHostMessage(m) {
+  return !m.is_system && !m.anonymous && !!m.user_name &&
+    !!(lastChatState && lastChatState.host_name && m.user_name === lastChatState.host_name);
+}
+
+/* Always-On-Top Window Pinning */
+function renderAlwaysOnTop(pinned) {
+  alwaysOnTopState = !!pinned;
+  const btn = document.getElementById('btnAlwaysOnTop');
+  const txt = document.getElementById('pinBtnText');
+  const chk = document.getElementById('chkAlwaysOnTopSettings');
+  if (btn) btn.classList.toggle('is-pinned', alwaysOnTopState);
+  if (txt) txt.textContent = alwaysOnTopState ? t('window.pinned') : t('window.pin');
+  if (chk) chk.checked = alwaysOnTopState;
+}
+
+async function setAlwaysOnTop(enabled) {
+  try {
+    const res = await fetch('/api/window/always-on-top', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ always_on_top: !!enabled })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      renderAlwaysOnTop(!!data.always_on_top);
+      toast(data.always_on_top ? t('toast.pinnedOn') : t('toast.pinnedOff'));
+    }
+  } catch (_) {}
+}
+
+function toggleAlwaysOnTop() {
+  setAlwaysOnTop(!alwaysOnTopState);
+}
+
+/* Chat UI Helpers */
+function toggleRoomDrawer() {
+  document.getElementById('chatRoomDrawer').classList.toggle('open');
+}
+function toggleRoomNotice() {
+  document.getElementById('chatRoomInfo').classList.toggle('expanded');
+}
+function updateAnonUI() {
+  const isAnon = document.getElementById('chkAnonymous').checked;
+  document.getElementById('anonChip').classList.toggle('is-active', isAnon);
+  document.getElementById('chatNick').classList.toggle('show', !isAnon);
+}
+function scrollChatToBottom() {
+  const box = document.getElementById('chatMessages');
+  box.scrollTop = box.scrollHeight;
+  chatAutoScroll = true;
+  document.getElementById('chatJumpBtn').classList.remove('show');
+}
+
+/* Bootstrap */
+async function bootstrap() {
+  setTheme(currentTheme);
+  initChatResizer();
+  const collapsed = localStorage.getItem('takedalive_chat_collapsed') === '1';
+  toggleChatDock(collapsed);
+
+  const feed = document.getElementById('chatMessages');
+  feed.addEventListener('scroll', () => {
+    const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+    chatAutoScroll = dist < 48;
+    document.getElementById('chatJumpBtn').classList.toggle('show', !chatAutoScroll && chatHistoryCache.length > 0);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+
+    if (e.altKey && (e.key === 'c' || e.key === 'C')) {
+      e.preventDefault();
+      toggleChatDock();
+    } else if (e.altKey && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      takeSnapshot();
+    } else if (e.altKey && (e.key === 't' || e.key === 'T')) {
+      e.preventDefault();
+      toggleAlwaysOnTop();
+    } else if (e.key === 'Escape') {
+      closeLightbox();
+      closeChatLogModal();
+    } else if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && currentView === 'live') {
+      const video = document.getElementById('videoPlayer');
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (video.paused) video.play().catch(() => {});
+        else video.pause();
+      } else if (e.key === 'm' || e.key === 'M') {
+        video.muted = !video.muted;
+        toast(video.muted ? t('player.muted') : t('player.unmuted'));
+      } else if (e.key === 'f' || e.key === 'F') {
+        const stage = document.getElementById('playerStage');
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+      } else if (e.key === 'l' || e.key === 'L') {
+        syncToLiveEdge();
+      } else if (e.key === 'p' || e.key === 'P') {
+        togglePiP();
+      }
+    }
+  });
+  setInterval(updatePlayerHud, 1000);
+  setInterval(checkPlaybackStall, 2000);
+
+  const videoEl = document.getElementById('videoPlayer');
+  ['timeupdate', 'playing', 'canplay'].forEach(evName => {
+    videoEl.addEventListener(evName, () => {
+      lastProgressAt = Date.now();
+      stallRecovering = false;
+      if (evName === 'playing') fatalNetRetries = 0;
+    });
+  });
+  ['pointerdown', 'keydown'].forEach(evName => {
+    window.addEventListener(evName, () => ensureAudioContext(), { once: true, passive: true });
+  });
+
+  updateAnonUI();
+  applyStaticI18n();
+  refreshIcons();
+
+  try {
+    const res = await fetch('/api/bootstrap');
+    const data = await res.json();
+
+    if (data.config && (data.config.ui_lang === 'zh' || data.config.ui_lang === 'en')) {
+      currentLang = data.config.ui_lang;
+      localStorage.setItem('takedalive_lang', currentLang);
+    }
+    if (data.recordings_dir) lastRecordingsDir = data.recordings_dir;
+    if (data.snapshots_dir) lastSnapshotsDir = data.snapshots_dir;
+    if (data.chat_logs_dir) lastChatLogsDir = data.chat_logs_dir;
+    document.getElementById('channelInput').value = data.config.picarto_channel;
+    document.getElementById('chatRoomInput').value = data.config.fc2_room_id;
+    document.getElementById('chatRoomPillText').textContent = '#' + data.config.fc2_room_id;
+
+    const autoRec = !!data.config.auto_record_on_live;
+    document.getElementById('chkAutoRecord').checked = autoRec;
+    document.getElementById('chkAutoRecordSettings').checked = autoRec;
+    document.getElementById('chkCloseToTray').checked = data.config.close_to_tray !== false;
+    document.getElementById('chkNotifyOnLive').checked = data.config.notify_on_live !== false;
+    const autoSaveChat = data.config.auto_save_chat !== false;
+    document.getElementById('chkAutoSaveChatDrawer').checked = autoSaveChat;
+    document.getElementById('chkAutoSaveChatSettings').checked = autoSaveChat;
+    hostMsgSoundEnabled = data.config.host_msg_sound !== false;
+    renderHostSoundUI();
+    weakNetworkMode = data.config.weak_network_mode !== false;
+    document.getElementById('chkWeakNet').checked = weakNetworkMode;
+    document.getElementById('chkWeakNetSettings').checked = weakNetworkMode;
+    document.getElementById('chkAutoCheckUpdate').checked = data.config.auto_check_update !== false;
+    document.getElementById('updateUrlInput').value = data.config.update_url || '';
+    if (data.app_version) {
+      document.getElementById('updateVersionPill').textContent = 'v' + data.app_version;
+    }
+    renderAlwaysOnTop(!!data.config.always_on_top);
+
+    selectedBackend = data.config.compression.backend || 'auto';
+    selectedCodec = data.config.compression.codec || 'h264';
+    selectedQuality = data.config.compression.quality_profile || 'lossless_visual';
+    applyRadioSelections();
+
+    document.getElementById('chkAutoCompress').checked = !!data.config.compression.auto_compress;
+    document.getElementById('chkDeleteRaw').checked = !!data.config.compression.delete_raw_after_compress;
+
+    applyStaticI18n();
+    if (data.hardware) renderHardware(data.hardware);
+    if (data.picarto) renderPicarto(data.picarto, true);
+    if (data.recorder) renderRecorder(data.recorder);
+    if (data.compression) renderCompression(data.compression);
+    renderCompressionQueue(data.compression_queue || []);
+    renderRecordings(data.recordings || []);
+    renderSnapshots(data.snapshots || []);
+    renderChatLogs(data.chat_logs || []);
+    if (data.update) renderUpdateState(data.update);
+    if (data.chat_state) renderChatState(data.chat_state);
+
+    chatHistoryCache = [];
+    feed.innerHTML = '';
+    (data.chat_history || []).forEach(m => appendChatMessage(m, false));
+  } catch (e) {
+    toast(String(e));
+  }
+
+  refreshIcons();
+  connectWs();
+}
+
+/* Renderers */
+function renderHardware(hw) {
+  lastHardware = hw;
+  const badgeText = document.getElementById('hwBadgeText');
+  const heroTitle = document.getElementById('hwHeroTitle');
+  const heroSub = document.getElementById('hwHeroSub');
+  const gpuNames = (hw.gpus || []).map(g => g.name).join(', ') || 'CPU';
+  const label = (hw.has_discrete_gpu && hw.recommended_h264 !== 'libx264' && hw.recommended_h264 !== 'none')
+    ? t('hw.gpuReady', { enc: hw.recommended_h264 })
+    : t('hw.cpuMode', { enc: hw.recommended_h264 });
+
+  badgeText.textContent = label;
+  heroTitle.textContent = label;
+  heroSub.textContent = t('hw.detail', {
+    gpus: gpuNames,
+    h264: hw.recommended_h264,
+    hevc: hw.recommended_hevc
+  });
+  document.getElementById('hwPillH264').textContent = `H.264: ${hw.recommended_h264}`;
+  document.getElementById('hwPillHevc').textContent = `HEVC: ${hw.recommended_hevc}`;
+}
+
+function updateRailStatusDot() {
+  const dot = document.getElementById('railLiveDot');
+  if (lastRecorder && lastRecorder.is_recording) {
+    dot.className = 'rail-dot rec';
+  } else if (lastPicarto && (lastPicarto.online || lastPicarto.streaming)) {
+    dot.className = 'rail-dot live';
+  } else {
+    dot.className = 'rail-dot';
+  }
+}
+
+function renderPicarto(p, tryPlay) {
+  lastPicarto = p;
+  const badge = document.getElementById('liveBadge');
+  const dot = document.getElementById('liveDot');
+  const badgeText = document.getElementById('liveBadgeText');
+  const titleEl = document.getElementById('streamTitle');
+  const metaEl = document.getElementById('streamMeta');
+  const streamerAvatar = document.getElementById('streamerAvatar');
+  document.getElementById('openPicartoLink').href = `https://picarto.tv/${encodeURIComponent(p.channel)}`;
+
+  const avatarUrl = p.avatar || '/assets/avatar.png';
+  streamerAvatar.src = avatarUrl;
+  document.getElementById('overlayAvatar').src = avatarUrl;
+
+  const isLive = !!(p.online || p.streaming);
+  badge.className = 'pill' + (isLive ? ' is-live' : '');
+  dot.className = 'dot ' + (isLive ? 'green' : '');
+  streamerAvatar.classList.toggle('is-live', isLive);
+  badgeText.textContent = isLive ? t('live.online', { viewers: p.viewers }) : t('live.offline');
+  updateRailStatusDot();
+
+  titleEl.textContent = `${p.channel} — ${p.title || t('stream.noTitle')}`;
+  metaEl.innerHTML = [
+    p.video_info ? `<span class="pill pill-xs is-hw">${esc(p.video_info)}</span>` : null,
+    p.edge_origin ? `<span>${esc(t('stream.node', { edge: p.edge_origin }))}</span>` : null,
+    p.last_live ? `<span>${esc(t('stream.lastLive', { time: p.last_live }))}</span>` : null,
+    `<span class="tnum">${esc(t('stream.refreshed', { time: p.checked_at }))}</span>`
+  ].filter(Boolean).join('<span class="meta-sep">·</span>');
+
+  if (currentPlayingLocal) return;
+
+  const overlay = document.getElementById('playerOverlay');
+  const thumb = document.getElementById('offlineThumb');
+  if (isLive) {
+    overlay.classList.add('hidden');
+    if (tryPlay && !currentPlayingLive) {
+      startLivePlayback();
+    }
+  } else {
+    if (currentPlayingLive) stopLivePlayback();
+    overlay.classList.remove('hidden');
+    document.getElementById('overlayTitle').textContent = t('player.offlineTitle', { channel: p.channel });
+    document.getElementById('overlaySub').textContent = p.last_live
+      ? t('player.offlineLastLive', { time: p.last_live })
+      : t('player.offlineAutoWait');
+    if (p.thumbnail) {
+      thumb.src = p.thumbnail;
+      thumb.style.display = 'block';
+    } else {
+      thumb.style.display = 'none';
+    }
+  }
+  updatePlayerHud();
+}
+
+function updatePlayerHud() {
+  const hud = document.getElementById('playerHud');
+  const overlay = document.getElementById('playerOverlay');
+  const btnSync = document.getElementById('btnLiveSync');
+  const latText = document.getElementById('liveLatencyText');
+  const spec = document.getElementById('playerSpecPill');
+  const bufPill = document.getElementById('playerBufPill');
+  const video = document.getElementById('videoPlayer');
+
+  const overlayHidden = overlay.classList.contains('hidden');
+  hud.classList.toggle('show', overlayHidden);
+  if (!overlayHidden) return;
+
+  if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+    spec.style.display = 'inline-flex';
+    spec.textContent = `${video.videoWidth}x${video.videoHeight}`;
+  } else {
+    spec.style.display = 'none';
+  }
+
+  if (currentPlayingLive && !currentPlayingLocal && video) {
+    let ahead = 0;
+    if (video.buffered && video.buffered.length > 0) {
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.currentTime >= video.buffered.start(i) - 0.5 && video.currentTime <= video.buffered.end(i)) {
+          ahead = Math.max(0, video.buffered.end(i) - video.currentTime);
+          break;
+        }
+      }
+    }
+    bufPill.style.display = 'inline-flex';
+    if (stallRecovering) {
+      bufPill.className = 'hud-pill mono is-warn';
+      bufPill.textContent = t('player.recovering');
+    } else {
+      bufPill.className = 'hud-pill mono ' + (ahead >= 4 ? 'is-good' : (ahead < 2 ? 'is-warn' : ''));
+      bufPill.textContent = `BUF ${ahead.toFixed(1)}s`;
+    }
+  } else {
+    bufPill.style.display = 'none';
+  }
+
+  if (currentPlayingLive && !currentPlayingLocal) {
+    btnSync.style.display = 'inline-flex';
+    let latency = null;
+    if (hls && typeof hls.latency === 'number' && Number.isFinite(hls.latency)) {
+      latency = hls.latency;
+    } else if (video && video.buffered && video.buffered.length > 0) {
+      const end = video.buffered.end(video.buffered.length - 1);
+      if (Number.isFinite(end)) latency = Math.max(0, end - video.currentTime);
+    }
+    latText.textContent = latency !== null ? `LIVE · ${latency.toFixed(1)}s` : 'LIVE';
+  } else {
+    btnSync.style.display = 'none';
+  }
+}
+
+function syncToLiveEdge() {
+  const video = document.getElementById('videoPlayer');
+  if (!currentPlayingLive || currentPlayingLocal) return;
+  if (hls && typeof hls.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)) {
+    video.currentTime = hls.liveSyncPosition;
+  } else if (video.buffered && video.buffered.length > 0) {
+    const end = video.buffered.end(video.buffered.length - 1);
+    video.currentTime = Math.max(0, end - 0.6);
+  }
+  video.play().catch(() => {});
+  updatePlayerHud();
+  toast(t('player.syncedLive'));
+}
+
+async function togglePiP() {
+  const video = document.getElementById('videoPlayer');
+  try {
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture();
+    } else if (video && video.requestPictureInPicture) {
+      await video.requestPictureInPicture();
+    } else {
+      toast(t('player.pipUnsupported'));
+    }
+  } catch (_) {
+    toast(t('player.pipUnsupported'));
+  }
+}
+
+function checkPlaybackStall() {
+  if (!currentPlayingLive || currentPlayingLocal) return;
+  const video = document.getElementById('videoPlayer');
+  if (!video || video.paused || !lastProgressAt) return;
+  const idleMs = Date.now() - lastProgressAt;
+  if (idleMs >= 15000) {
+    lastProgressAt = Date.now();
+    stallRecovering = true;
+    updatePlayerHud();
+    refreshStatus(false).finally(() => {
+      if (lastPicarto && (lastPicarto.online || lastPicarto.streaming)) {
+        startLivePlayback();
+      }
+    });
+  } else if (idleMs >= 8000 && !stallRecovering) {
+    stallRecovering = true;
+    updatePlayerHud();
+    if (hls) {
+      hls.startLoad();
+    } else if (video.buffered && video.buffered.length > 0) {
+      const end = video.buffered.end(video.buffered.length - 1);
+      if (end > video.currentTime + 0.5) video.currentTime = Math.min(end - 0.3, video.currentTime + 0.8);
+    }
+  }
+}
+
+function startLivePlayback() {
+  currentPlayingLocal = null;
+  document.getElementById('localPlayBanner').classList.remove('show');
+  const video = document.getElementById('videoPlayer');
+  stopLivePlayback();
+  currentPlayingLive = true;
+  lastProgressAt = Date.now();
+  stallRecovering = false;
+  fatalNetRetries = 0;
+
+  if (playbackMode === 'mp4') {
+    video.src = '/api/stream/mp4?t=' + Date.now();
+    video.play().catch(() => {});
+    return;
+  }
+
+  const m3u8Url = '/api/stream/live.m3u8?t=' + Date.now();
+  if (window.Hls && Hls.isSupported()) {
+    const retryCfg = weakNetworkMode
+      ? {
+          default: {
+            maxTimeToFirstByteMs: 20000,
+            maxLoadTimeMs: 30000,
+            timeoutRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 6000 },
+            errorRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 6000 }
+          }
+        }
+      : {
+          default: {
+            maxTimeToFirstByteMs: 12000,
+            maxLoadTimeMs: 18000,
+            timeoutRetry: { maxNumRetry: 4, retryDelayMs: 400, maxRetryDelayMs: 3000 },
+            errorRetry: { maxNumRetry: 4, retryDelayMs: 400, maxRetryDelayMs: 3000 }
+          }
+        };
+
+    hls = new Hls({
+      lowLatencyMode: !weakNetworkMode,
+      liveSyncDurationCount: weakNetworkMode ? 5 : 3,
+      liveMaxLatencyDurationCount: weakNetworkMode ? 14 : 7,
+      maxLiveSyncPlaybackRate: weakNetworkMode ? 1.15 : 1.25,
+      maxBufferLength: weakNetworkMode ? 45 : 20,
+      maxMaxBufferLength: weakNetworkMode ? 90 : 40,
+      backBufferLength: 30,
+      maxBufferHole: weakNetworkMode ? 1.5 : 1.0,
+      highBufferWatchdogPeriod: 3,
+      nudgeOffset: 0.25,
+      nudgeMaxRetry: weakNetworkMode ? 8 : 6,
+      capLevelToPlayerSize: true,
+      abrEwmaDefaultEstimate: 500000,
+      startFragPrefetch: true,
+      enableWorker: true,
+      manifestLoadPolicy: retryCfg,
+      playlistLoadPolicy: retryCfg,
+      fragLoadPolicy: retryCfg
+    });
+    hls.loadSource(m3u8Url);
+    hls.attachMedia(video);
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(() => {}); });
+    hls.on(Hls.Events.ERROR, (ev, data) => {
+      if (!data.fatal) return;
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        fatalNetRetries += 1;
+        stallRecovering = true;
+        updatePlayerHud();
+        if (fatalNetRetries <= 4) {
+          const delay = Math.min(6000, 1000 * Math.pow(2, fatalNetRetries - 1));
+          setTimeout(() => { if (hls) hls.startLoad(); }, delay);
+        } else if (lastPicarto && lastPicarto.mp4_url && playbackMode === 'hls') {
+          toast(t('player.fallbackMp4'));
+          playbackMode = 'mp4';
+          document.getElementById('btnModeHls').classList.remove('active');
+          document.getElementById('btnModeMp4').classList.add('active');
+          startLivePlayback();
+        } else {
+          fatalNetRetries = 0;
+          refreshStatus(false).finally(() => startLivePlayback());
+        }
+      } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        const now = Date.now();
+        if (now - fatalMediaRecoverAt > 2500) {
+          fatalMediaRecoverAt = now;
+          hls.recoverMediaError();
+        } else {
+          hls.swapAudioCodec();
+          hls.recoverMediaError();
+        }
+      }
+    });
+  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = m3u8Url;
+    video.play().catch(() => {});
+  } else {
+    video.src = '/api/stream/mp4?t=' + Date.now();
+    video.play().catch(() => {});
+  }
+}
+
+function stopLivePlayback() {
+  currentPlayingLive = false;
+  if (hls) {
+    hls.destroy();
+    hls = null;
+  }
+  const video = document.getElementById('videoPlayer');
+  video.removeAttribute('src');
+  video.load();
+}
+
+function reloadPlayer() {
+  currentPlayingLocal = null;
+  document.getElementById('localPlayBanner').classList.remove('show');
+  if (lastPicarto && (lastPicarto.online || lastPicarto.streaming)) {
+    startLivePlayback();
+    toast(t('toast.reloaded'));
+  } else {
+    refreshStatus(true);
+  }
+}
+
+function backToLive() {
+  currentPlayingLocal = null;
+  document.getElementById('localPlayBanner').classList.remove('show');
+  stopLivePlayback();
+  if (lastPicarto) renderPicarto(lastPicarto, true);
+  toast(t('toast.backToLive'));
+}
+
+function switchPlaybackMode(mode) {
+  playbackMode = mode;
+  document.getElementById('btnModeHls').classList.toggle('active', mode === 'hls');
+  document.getElementById('btnModeMp4').classList.toggle('active', mode === 'mp4');
+  toast(t('toast.modeSwitched', { mode: mode.toUpperCase() }));
+  if (!currentPlayingLocal && lastPicarto && (lastPicarto.online || lastPicarto.streaming)) {
+    startLivePlayback();
+  }
+}
+
+function playLocalRecording(fileName) {
+  switchView('live');
+  stopLivePlayback();
+  currentPlayingLocal = fileName;
+  document.getElementById('playerOverlay').classList.add('hidden');
+  document.getElementById('localPlayName').textContent = fileName;
+  document.getElementById('localPlayBanner').classList.add('show');
+  const video = document.getElementById('videoPlayer');
+  video.src = `/api/recordings/file/${encodeURIComponent(fileName)}`;
+  video.play().catch(() => {});
+  toast(t('toast.playingLocal', { file: fileName }));
+}
+
+async function refreshStatus(showNotice) {
+  const ch = document.getElementById('channelInput').value.trim();
+  const res = await fetch('/api/picarto/status?channel=' + encodeURIComponent(ch));
+  if (res.ok) {
+    const p = await res.json();
+    renderPicarto(p, true);
+    if (showNotice) toast(p.online ? t('toast.channelLive', { channel: p.channel }) : t('toast.channelOffline', { channel: p.channel }));
+  }
+}
+
+async function switchChannel() {
+  const ch = document.getElementById('channelInput').value.trim();
+  if (!ch) return;
+  currentPlayingLocal = null;
+  document.getElementById('localPlayBanner').classList.remove('show');
+  stopLivePlayback();
+  const res = await fetch('/api/picarto/channel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ channel: ch })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) {
+    renderPicarto(data, true);
+    toast(t('toast.channelSwitched', { channel: data.channel }));
+  } else {
+    toast(data.error || t('toast.switchFailed'));
+  }
+}
+
+function renderRecorder(r) {
+  lastRecorder = r;
+  updateRailStatusDot();
+  const badge = document.getElementById('recBadge');
+  const badgeText = document.getElementById('recBadgeText');
+  const btnStart = document.getElementById('btnStartRec');
+  const btnStop = document.getElementById('btnStopRec');
+
+  const statusTile = document.getElementById('teleStatusTile');
+  const sizeTile = document.getElementById('teleSizeTile');
+  const teleFile = document.getElementById('teleFile');
+  const teleFileSub = document.getElementById('teleFileSub');
+  const teleSize = document.getElementById('teleSize');
+  const teleSizeSub = document.getElementById('teleSizeSub');
+  const teleSpeed = document.getElementById('teleSpeed');
+  const teleDuration = document.getElementById('teleDuration');
+  const errLine = document.getElementById('recErrorLine');
+
+  const bps = Number(r.bytes_per_sec || 0);
+  const mbps = ((bps * 8) / 1_000_000).toFixed(2);
+
+  if (r.is_recording) {
+    badge.style.display = 'inline-flex';
+    badgeText.textContent = `REC ${fmtTime(r.elapsed_secs)} · ${fmtBytes(r.bytes_written)}`;
+    btnStart.style.display = 'none';
+    btnStop.style.display = 'inline-flex';
+
+    statusTile.classList.add('is-recording');
+    sizeTile.classList.add('is-recording');
+    teleFile.textContent = r.output_file || t('tele.idle');
+    teleFileSub.textContent = t('tele.recordingSub');
+    teleSize.textContent = fmtBytes(r.bytes_written);
+    teleSizeSub.textContent = t('tele.sizeLiveSub');
+    teleSpeed.textContent = `${fmtBytes(bps)}/s`;
+    teleDuration.textContent = `${fmtTime(r.elapsed_secs)} · ${mbps} Mbps`;
+  } else {
+    badge.style.display = 'none';
+    btnStart.style.display = 'inline-flex';
+    btnStop.style.display = 'none';
+
+    statusTile.classList.remove('is-recording');
+    sizeTile.classList.remove('is-recording');
+    if (r.output_file) {
+      teleFile.textContent = r.output_file;
+      teleFileSub.textContent = t('tele.lastRecordedSub');
+    } else {
+      teleFile.textContent = t('tele.idle');
+      teleFileSub.textContent = t('tele.idleSub');
+    }
+    teleSize.textContent = fmtBytes(r.bytes_written);
+    teleSizeSub.textContent = t('tele.sizeIdleSub');
+    teleSpeed.textContent = '0 B/s';
+    teleDuration.textContent = `${fmtTime(r.elapsed_secs)} · 0.00 Mbps`;
+  }
+
+  if (r.last_error) {
+    errLine.classList.add('show');
+    errLine.textContent = t('rec.lastError', { err: r.last_error });
+  } else {
+    errLine.classList.remove('show');
+  }
+}
+
+function dismissCompression() {
+  document.getElementById('compressBox').classList.remove('show');
+}
+
+function updateCompressBoxVisibility() {
+  const box = document.getElementById('compressBox');
+  const hasActive = !!lastCompression;
+  const hasQueue = Array.isArray(lastCompressionQueue) && lastCompressionQueue.length > 0;
+  box.classList.toggle('show', hasActive || hasQueue);
+}
+
+function renderCompression(c) {
+  lastCompression = c;
+  const box = document.getElementById('compressBox');
+  if (!c) {
+    updateCompressBoxVisibility();
+    return;
+  }
+  box.classList.add('show');
+  box.classList.toggle('is-done', c.status === 'done');
+  box.classList.toggle('is-error', c.status === 'error');
+  box.classList.toggle('is-cancelled', c.status === 'cancelled');
+
+  document.getElementById('compHwTag').textContent = c.is_hardware ? t('comp.hwTag') : t('comp.cpuTag');
+  document.getElementById('compTitle').textContent = `${c.encoder_label} — ${c.input_file} → ${c.output_file}`;
+  document.getElementById('compMetrics').textContent = `${c.progress_pct.toFixed(1)}% · ${c.fps.toFixed(1)} fps · ${c.speed} · ${fmtBytes(c.output_bytes)}`;
+
+  const bar = document.getElementById('compBar');
+  bar.style.width = `${Math.min(100, c.progress_pct)}%`;
+  const dismissBtn = document.getElementById('btnDismissComp');
+  const cancelBtn = document.getElementById('btnCancelComp');
+  if (c.status === 'done') {
+    bar.className = 'comp-bar-fill done';
+    cancelBtn.style.display = 'none';
+    dismissBtn.style.display = 'inline-flex';
+    const pct = c.input_bytes > 0 ? ((c.output_bytes / c.input_bytes) * 100).toFixed(1) : '100.0';
+    document.getElementById('compMsg').textContent = t('comp.doneRatio', {
+      out: fmtBytes(c.output_bytes),
+      in: fmtBytes(c.input_bytes),
+      pct
+    });
+    refreshRecordings();
+  } else if (c.status === 'cancelled') {
+    bar.className = 'comp-bar-fill error';
+    cancelBtn.style.display = 'none';
+    dismissBtn.style.display = 'inline-flex';
+    document.getElementById('compMsg').textContent = t('comp.cancelled');
+  } else if (c.status === 'error') {
+    bar.className = 'comp-bar-fill error';
+    cancelBtn.style.display = 'none';
+    dismissBtn.style.display = 'inline-flex';
+    document.getElementById('compMsg').textContent = c.message;
+  } else {
+    bar.className = 'comp-bar-fill';
+    cancelBtn.style.display = 'inline-flex';
+    dismissBtn.style.display = 'none';
+    document.getElementById('compMsg').textContent = t('comp.runningInfo', {
+      out: fmtBytes(c.output_bytes),
+      in: fmtBytes(c.input_bytes)
+    });
+  }
+}
+
+function renderCompressionQueue(queue) {
+  lastCompressionQueue = Array.isArray(queue) ? queue : [];
+  const bar = document.getElementById('compQueueBar');
+  if (!lastCompressionQueue.length) {
+    bar.classList.remove('show');
+    bar.innerHTML = '';
+    updateCompressBoxVisibility();
+    return;
+  }
+  bar.classList.add('show');
+  updateCompressBoxVisibility();
+  const chips = lastCompressionQueue.map(j => `
+    <span class="comp-queue-chip" title="${esc(j.file_name)}">
+      <span class="comp-queue-name">${esc(j.file_name)}</span>
+      <button type="button" class="comp-queue-rm" onclick="cancelCompression('${esc(j.job_id)}')" title="${esc(t('comp.cancel'))}"><i data-lucide="x" class="lucide-sm"></i></button>
+    </span>
+  `).join('');
+  bar.innerHTML = `<span class="comp-queue-label">${esc(t('comp.queuedLabel', { count: lastCompressionQueue.length }))}</span>${chips}<button type="button" class="btn btn-ghost btn-sm btn-pill" onclick="clearCompressionQueue()">${esc(t('comp.clearQueue'))}</button>`;
+  refreshIcons();
+}
+
+async function cancelCompression(jobId) {
+  const res = await fetch('/api/compress/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId || null })
+  });
+  if (res.ok) toast(t('comp.cancelSent'));
+}
+
+async function clearCompressionQueue() {
+  const res = await fetch('/api/compress/clear-queue', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) toast(t('comp.queueCleared', { count: data.cleared || 0 }));
+}
+
+/* Auto-Update Controller */
+function localizeUpdateError(raw) {
+  const s = String(raw || '');
+  if (s.includes('UPDATE_URL_EMPTY')) return t('update.errEmptyUrl');
+  if (s.includes('INVALID_UPDATE_URL')) return t('update.errInvalidUrl');
+  if (s.includes('UPDATE_NO_ASSET')) return t('update.errNoAsset');
+  if (s.includes('UPDATE_SHA256_MISMATCH')) return t('update.errSha256');
+  if (s.includes('UPDATE_INVALID_EXE') || s.includes('UPDATE_INVALID_ZIP')) return t('update.errInvalidPkg');
+  if (s.includes('RECORDING_ACTIVE')) return t('update.errRecording');
+  return s;
+}
+
+function renderUpdateState(u) {
+  lastUpdateState = u || null;
+  if (!u) return;
+
+  const verPill = document.getElementById('updateVersionPill');
+  const stPill = document.getElementById('updateStatusPill');
+  const railDot = document.getElementById('railUpdateDot');
+  const banner = document.getElementById('updateBanner');
+  const bTag = document.getElementById('updateBannerTag');
+  const bTitle = document.getElementById('updateBannerTitle');
+  const bMsg = document.getElementById('updateBannerMsg');
+  const bDl = document.getElementById('btnBannerDownload');
+  const bApply = document.getElementById('btnBannerApply');
+  const bCancel = document.getElementById('btnBannerCancel');
+  const bProg = document.getElementById('updateBannerProgress');
+  const bBar = document.getElementById('updateBannerBar');
+  const cProg = document.getElementById('updateCardProgress');
+  const cBar = document.getElementById('updateCardBar');
+  const cAction = document.getElementById('btnActionUpdate');
+  const cActionText = document.getElementById('btnActionUpdateText');
+  const cCancel = document.getElementById('btnCancelUpdateCard');
+  const cCheck = document.getElementById('btnCheckUpdate');
+  const relLink = document.getElementById('updateReleaseLink');
+  const detail = document.getElementById('updateDetailBox');
+
+  verPill.textContent = 'v' + (u.current_version || '1.1.0');
+  const st = u.status || 'idle';
+  const hasAlert = st === 'available' || st === 'downloading' || st === 'ready_to_apply';
+  railDot.className = hasAlert ? 'rail-dot update' : 'rail-dot';
+
+  const statusMap = {
+    idle: ['pill', 'update.statusIdle'],
+    unconfigured: ['pill', 'update.statusUnconfigured'],
+    checking: ['pill is-hw', 'update.statusChecking'],
+    up_to_date: ['pill is-live', 'update.statusUpToDate'],
+    available: ['pill is-hw', 'update.statusAvailable'],
+    downloading: ['pill is-hw', 'update.statusDownloading'],
+    ready_to_apply: ['pill is-live', 'update.statusReady'],
+    applying: ['pill is-live', 'update.statusApplying'],
+    error: ['pill is-rec', 'update.statusError']
+  };
+  const [pillCls, pillKey] = statusMap[st] || statusMap.idle;
+  stPill.className = pillCls;
+  stPill.textContent = t(pillKey) + (st === 'downloading' && u.total_bytes > 0 ? ` ${Math.round(u.progress_pct || 0)}%` : '');
+
+  cCheck.disabled = st === 'checking' || st === 'downloading' || st === 'applying';
+  cCancel.style.display = st === 'downloading' ? 'inline-flex' : 'none';
+  if (u.release_page) {
+    relLink.href = u.release_page;
+    relLink.style.display = 'inline-flex';
+  } else {
+    relLink.style.display = 'none';
+  }
+
+  if (st === 'available' && u.download_url) {
+    cAction.style.display = 'inline-flex';
+    cAction.className = 'btn btn-primary btn-sm btn-pill';
+    cActionText.textContent = t('update.download');
+  } else if (st === 'ready_to_apply') {
+    cAction.style.display = 'inline-flex';
+    cAction.className = 'btn btn-success btn-sm btn-pill';
+    cActionText.textContent = t('update.apply');
+  } else {
+    cAction.style.display = 'none';
+  }
+
+  const pct = Math.max(0, Math.min(100, Number(u.progress_pct || 0)));
+  const showProg = st === 'downloading' || st === 'ready_to_apply';
+  bProg.classList.toggle('show', showProg);
+  cProg.classList.toggle('show', showProg);
+  bBar.style.width = `${pct}%`;
+  cBar.style.width = `${pct}%`;
+  bBar.className = 'comp-bar-fill' + (st === 'ready_to_apply' ? ' done' : '');
+  cBar.className = 'comp-bar-fill' + (st === 'ready_to_apply' ? ' done' : '');
+
+  const noteLines = [];
+  if (st === 'error' && u.message) {
+    noteLines.push(localizeUpdateError(u.message));
+  } else if (st === 'unconfigured') {
+    noteLines.push(t('update.errEmptyUrl'));
+  } else if (st === 'downloading') {
+    noteLines.push(`${fmtBytes(u.downloaded_bytes)} / ${u.total_bytes > 0 ? fmtBytes(u.total_bytes) : '--'} (${pct.toFixed(1)}%)`);
+  }
+  if (u.latest_version && (st === 'available' || st === 'ready_to_apply' || st === 'up_to_date')) {
+    const header = `v${u.latest_version}` + (u.published_at ? ` · ${String(u.published_at).slice(0, 10)}` : '') + (u.asset_name ? ` · ${u.asset_name}` : '');
+    noteLines.push(header);
+  }
+  if (u.release_notes && u.release_notes.trim()) {
+    noteLines.push(u.release_notes.trim());
+  }
+  if (noteLines.length > 0) {
+    detail.textContent = noteLines.join('\n');
+    detail.classList.add('show');
+  } else {
+    detail.classList.remove('show');
+  }
+
+  const showBanner = hasAlert && !updateBannerDismissed;
+  banner.classList.toggle('show', showBanner);
+  banner.classList.toggle('is-ready', st === 'ready_to_apply');
+  if (showBanner) {
+    bTag.textContent = `v${u.current_version} -> v${u.latest_version || ''}`;
+    bTitle.textContent = st === 'ready_to_apply' ? t('update.readyTitle') : t('update.availableTitle');
+    bMsg.textContent = st === 'downloading'
+      ? `${fmtBytes(u.downloaded_bytes)} / ${u.total_bytes > 0 ? fmtBytes(u.total_bytes) : '--'} (${pct.toFixed(0)}%)`
+      : (u.release_notes || u.asset_name || '').split('\n')[0];
+    bDl.style.display = (st === 'available' && u.download_url) ? 'inline-flex' : 'none';
+    bApply.style.display = st === 'ready_to_apply' ? 'inline-flex' : 'none';
+    bCancel.style.display = st === 'downloading' ? 'inline-flex' : 'none';
+  }
+}
+
+function dismissUpdateBanner() {
+  updateBannerDismissed = true;
+  document.getElementById('updateBanner').classList.remove('show');
+}
+
+async function checkForUpdates(saveUrl = false) {
+  updateBannerDismissed = false;
+  const input = document.getElementById('updateUrlInput');
+  const url = input ? input.value.trim() : '';
+  const body = saveUrl ? JSON.stringify({ url }) : '{}';
+  try {
+    const res = await fetch('/api/update/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      renderUpdateState(data);
+      if (data.status === 'available') toast(t('update.toastAvailable', { ver: data.latest_version || '' }));
+      else if (data.status === 'up_to_date') toast(t('update.toastUpToDate', { ver: data.current_version || '' }));
+      else if (data.status === 'unconfigured') toast(t('update.errEmptyUrl'));
+      else if (data.status === 'error') toast(localizeUpdateError(data.message));
+    } else {
+      toast(localizeUpdateError(data.error));
+    }
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+function handleUpdatePrimaryAction() {
+  if (!lastUpdateState) return;
+  if (lastUpdateState.status === 'ready_to_apply') applyUpdate();
+  else if (lastUpdateState.status === 'available') downloadUpdate();
+}
+
+async function downloadUpdate() {
+  updateBannerDismissed = false;
+  try {
+    const res = await fetch('/api/update/download', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      renderUpdateState(data);
+      if (data.status === 'ready_to_apply') toast(t('update.toastReady'));
+      else if (data.message === 'UPDATE_CANCELLED') toast(t('update.toastCancelled'));
+    } else {
+      toast(localizeUpdateError(data.error));
+    }
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+async function cancelUpdate() {
+  await fetch('/api/update/cancel', { method: 'POST' }).catch(() => {});
+  toast(t('update.toastCancelled'));
+}
+
+async function applyUpdate() {
+  try {
+    const res = await fetch('/api/update/apply', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      toast(t('update.toastApplying'));
+    } else {
+      toast(localizeUpdateError(data.error));
+    }
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+async function saveSettings() {
+  const payload = {
+    auto_record_on_live: document.getElementById('chkAutoRecord').checked,
+    close_to_tray: document.getElementById('chkCloseToTray').checked,
+    notify_on_live: document.getElementById('chkNotifyOnLive').checked,
+    always_on_top: alwaysOnTopState,
+    auto_save_chat: document.getElementById('chkAutoSaveChatSettings').checked,
+    host_msg_sound: hostMsgSoundEnabled,
+    weak_network_mode: weakNetworkMode,
+    auto_check_update: document.getElementById('chkAutoCheckUpdate').checked,
+    update_url: document.getElementById('updateUrlInput').value.trim(),
+    compression: {
+      backend: selectedBackend,
+      codec: selectedCodec,
+      quality_profile: selectedQuality,
+      auto_compress: document.getElementById('chkAutoCompress').checked,
+      delete_raw_after_compress: document.getElementById('chkDeleteRaw').checked
+    }
+  };
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  toast(t('toast.settingsSaved'));
+}
+
+/* Lossless HD Snapshot & Gallery */
+async function takeSnapshot() {
+  const video = document.getElementById('videoPlayer');
+  if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    toast(t('toast.snapNoFrame'));
+    return;
+  }
+  const flash = document.getElementById('shutterFlash');
+  flash.classList.remove('fire');
+  void flash.offsetWidth;
+  flash.classList.add('fire');
+
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  canvas.toBlob(async (blob) => {
+    if (!blob) {
+      toast(t('toast.snapFailed'));
+      return;
+    }
+    const ch = (lastPicarto && lastPicarto.channel) || document.getElementById('channelInput').value.trim() || 'stream';
+    try {
+      const res = await fetch('/api/snapshots?channel=' + encodeURIComponent(ch), {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/png' },
+        body: blob
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        toast(t('toast.snapSaved', {
+          file: data.file_name,
+          res: `${data.width}x${data.height}`,
+          size: fmtBytes(data.size_bytes)
+        }));
+        refreshSnapshots();
+      } else {
+        toast(data.error || t('toast.snapFailed'));
+      }
+    } catch (e) {
+      toast(t('toast.snapFailed') + (e && e.message ? `: ${e.message}` : ''));
+    }
+  }, 'image/png');
+}
+
+function switchVaultTab(tab) {
+  vaultTab = (tab === 'snapshots' || tab === 'chatlogs') ? tab : 'recordings';
+  document.getElementById('vaultTabRec').classList.toggle('active', vaultTab === 'recordings');
+  document.getElementById('vaultTabSnap').classList.toggle('active', vaultTab === 'snapshots');
+  document.getElementById('vaultTabChat').classList.toggle('active', vaultTab === 'chatlogs');
+  document.getElementById('vaultPaneRec').style.display = vaultTab === 'recordings' ? 'block' : 'none';
+  document.getElementById('vaultPaneSnaps').style.display = vaultTab === 'snapshots' ? 'block' : 'none';
+  document.getElementById('vaultPaneChat').style.display = vaultTab === 'chatlogs' ? 'block' : 'none';
+  document.getElementById('recDirPath').textContent =
+    vaultTab === 'snapshots' ? lastSnapshotsDir
+    : (vaultTab === 'chatlogs' ? lastChatLogsDir : lastRecordingsDir);
+  updateVaultSummary();
+}
+
+function openActiveVaultDir() {
+  if (vaultTab === 'snapshots') openSnapshotsDir();
+  else if (vaultTab === 'chatlogs') openChatLogsDir();
+  else openRecordingsDir();
+}
+
+function refreshActiveVault() {
+  if (vaultTab === 'snapshots') refreshSnapshots();
+  else if (vaultTab === 'chatlogs') refreshChatLogs();
+  else refreshRecordings();
+}
+
+function updateVaultSummary() {
+  const badge = document.getElementById('recTotalBadge');
+  if (vaultTab === 'snapshots') {
+    const total = lastSnapshots.reduce((a, x) => a + (x.size_bytes || 0), 0);
+    badge.textContent = lastSnapshots.length > 0
+      ? t('snap.totalBadge', { count: lastSnapshots.length, size: fmtBytes(total) })
+      : t('snap.empty');
+  } else if (vaultTab === 'chatlogs') {
+    const total = lastChatLogs.reduce((a, x) => a + (x.size_bytes || 0), 0);
+    badge.textContent = lastChatLogs.length > 0
+      ? t('chatlog.totalBadge', { count: lastChatLogs.length, size: fmtBytes(total) })
+      : t('chatlog.empty');
+  } else {
+    const total = lastRecordings.reduce((a, x) => a + (x.size_bytes || 0), 0);
+    badge.textContent = lastRecordings.length > 0
+      ? t('rec.totalBadge', { count: lastRecordings.length, size: fmtBytes(total) })
+      : t('rec.empty');
+  }
+}
+
+/* Chat Logs Export & Vault */
+async function exportChatLog(format = 'txt') {
+  try {
+    const res = await fetch('/api/chat/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      toast(t('toast.chatLogSaved', { file: data.file_name, count: data.count }));
+      refreshChatLogs();
+    } else if (String(data.error || '').includes('CHAT_HISTORY_EMPTY')) {
+      toast(t('toast.chatLogEmpty'));
+    } else {
+      toast(data.error || t('toast.chatLogFailed'));
+    }
+  } catch (e) {
+    toast(t('toast.chatLogFailed'));
+  }
+}
+
+async function openChatLogsDir() {
+  const res = await fetch('/api/chat/logs/open-dir', { method: 'POST' });
+  if (!res.ok) toast(t('toast.openChatLogsFailed'));
+}
+
+async function refreshChatLogs() {
+  const res = await fetch('/api/chat/logs');
+  if (res.ok) renderChatLogs(await res.json());
+}
+
+async function deleteChatLog(fileName) {
+  if (!confirm(t('chatlog.confirmDelete', { file: fileName }))) return;
+  const res = await fetch(`/api/chat/logs/file/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+  if (res.ok) {
+    toast(t('toast.chatLogDeleted', { file: fileName }));
+    refreshChatLogs();
+  }
+}
+
+async function previewChatLog(fileName) {
+  const url = `/api/chat/logs/file/${encodeURIComponent(fileName)}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    toast(t('toast.chatLogFailed'));
+    return;
+  }
+  const text = await res.text();
+  document.getElementById('chatLogModalTitle').textContent = fileName;
+  document.getElementById('chatLogPre').textContent = text;
+  const dl = document.getElementById('chatLogModalDownload');
+  dl.href = url;
+  dl.setAttribute('download', fileName);
+  document.getElementById('chatLogModal').classList.add('show');
+}
+
+function closeChatLogModal() {
+  document.getElementById('chatLogModal').classList.remove('show');
+}
+
+async function copyChatLogPreview() {
+  const text = document.getElementById('chatLogPre').textContent || '';
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t('chatlog.copied'));
+  } catch (_) {}
+}
+
+function renderChatLogs(list) {
+  lastChatLogs = list || [];
+  updateVaultSummary();
+  const tb = document.getElementById('chatLogsTableBody');
+  if (!tb) return;
+  if (!lastChatLogs.length) {
+    tb.innerHTML = `<tr><td colspan="4" class="vault-empty"><div class="vault-empty-icon"><i data-lucide="file-text" class="lucide-lg"></i></div><div>${esc(t('chatlog.empty'))}</div></td></tr>`;
+    refreshIcons();
+    return;
+  }
+  tb.innerHTML = lastChatLogs.map(item => `
+    <tr>
+      <td>
+        <div class="file-cell">
+          <span class="pill pill-xs ${item.format === 'json' ? 'is-amber' : 'is-hw'}">${esc((item.format || 'txt').toUpperCase())}</span>
+          <span class="file-name">${esc(item.file_name)}</span>
+        </div>
+      </td>
+      <td><span class="pill pill-xs mono">${fmtBytes(item.size_bytes)}</span></td>
+      <td class="mono file-meta-time">${esc(item.modified)}</td>
+      <td>
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary btn-sm btn-pill" onclick="previewChatLog('${esc(item.file_name)}')"><i data-lucide="eye" class="lucide-sm"></i>${esc(t('chatlog.view'))}</button>
+          <a class="btn btn-sm btn-pill" href="/api/chat/logs/file/${encodeURIComponent(item.file_name)}" download="${esc(item.file_name)}"><i data-lucide="download" class="lucide-sm"></i>${esc(t('rec.download'))}</a>
+          <button type="button" class="btn btn-danger-ghost btn-sm btn-icon btn-pill" onclick="deleteChatLog('${esc(item.file_name)}')" title="${esc(t('rec.delete'))}"><i data-lucide="trash-2" class="lucide-sm"></i></button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+  refreshIcons();
+}
+
+async function openSnapshotsDir() {
+  const res = await fetch('/api/snapshots/open-dir', { method: 'POST' });
+  if (!res.ok) toast(t('toast.openDirFailed'));
+}
+
+async function refreshSnapshots() {
+  const res = await fetch('/api/snapshots');
+  if (res.ok) renderSnapshots(await res.json());
+}
+
+async function deleteSnapshot(fileName) {
+  if (!confirm(t('snap.confirmDelete', { file: fileName }))) return;
+  const res = await fetch(`/api/snapshots/file/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+  if (res.ok) {
+    toast(t('toast.snapDeleted', { file: fileName }));
+    refreshSnapshots();
+  }
+}
+
+function openLightbox(fileName, sizeBytes) {
+  const url = `/api/snapshots/file/${encodeURIComponent(fileName)}`;
+  document.getElementById('lightboxImg').src = url;
+  document.getElementById('lightboxInfo').textContent = `${fileName} · ${fmtBytes(sizeBytes)}`;
+  const dl = document.getElementById('lightboxDownload');
+  dl.href = url;
+  dl.setAttribute('download', fileName);
+  document.getElementById('snapLightbox').classList.add('show');
+}
+
+function closeLightbox() {
+  document.getElementById('snapLightbox').classList.remove('show');
+}
+
+function renderSnapshots(list) {
+  lastSnapshots = list || [];
+  updateVaultSummary();
+  const grid = document.getElementById('snapGrid');
+  if (!lastSnapshots.length) {
+    grid.innerHTML = `<div class="vault-empty" style="grid-column:1/-1;"><div class="vault-empty-icon"><i data-lucide="image" class="lucide-lg"></i></div><div>${esc(t('snap.empty'))}</div></div>`;
+    refreshIcons();
+    return;
+  }
+  grid.innerHTML = lastSnapshots.map(item => `
+    <div class="snap-card">
+      <div class="snap-thumb-wrap" onclick="openLightbox('${esc(item.file_name)}', ${item.size_bytes || 0})">
+        <img class="snap-thumb" src="/api/snapshots/file/${encodeURIComponent(item.file_name)}" alt="${esc(item.file_name)}" loading="lazy">
+      </div>
+      <div class="snap-body">
+        <div class="snap-name" title="${esc(item.file_name)}">${esc(item.file_name)}</div>
+        <div class="snap-foot">
+          <span class="snap-meta mono">${fmtBytes(item.size_bytes)}</span>
+          <div class="snap-actions">
+            <a class="btn btn-sm btn-icon btn-pill" href="/api/snapshots/file/${encodeURIComponent(item.file_name)}" download="${esc(item.file_name)}" title="${esc(t('rec.download'))}"><i data-lucide="download" class="lucide-sm"></i></a>
+            <button type="button" class="btn btn-danger-ghost btn-sm btn-icon btn-pill" onclick="deleteSnapshot('${esc(item.file_name)}')" title="${esc(t('rec.delete'))}"><i data-lucide="trash-2" class="lucide-sm"></i></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+  refreshIcons();
+}
+
+async function hideToTray() {
+  const res = await fetch('/api/window/hide-to-tray', { method: 'POST' });
+  if (!res.ok) toast(t('toast.trayUnavailable'));
+}
+
+async function testDesktopNotify() {
+  const res = await fetch('/api/notify/test', { method: 'POST' });
+  if (res.ok) toast(t('toast.notifySent'));
+  else toast(t('toast.trayUnavailable'));
+}
+
+async function startRecord() {
+  const res = await fetch('/api/record/start', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) {
+    toast(t('toast.recStarted', { file: data.file }));
+    refreshRecordings();
+  } else {
+    toast(data.error || t('toast.recStartFailed'));
+  }
+}
+
+async function stopRecord() {
+  const res = await fetch('/api/record/stop', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) {
+    toast(t('toast.recStopped'));
+    setTimeout(refreshRecordings, 1200);
+  } else {
+    toast(data.error || t('toast.stopFailed'));
+  }
+}
+
+async function compressRecording(fileName) {
+  const res = await fetch('/api/compress', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file_name: fileName })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) {
+    if (Array.isArray(data.queue)) renderCompressionQueue(data.queue);
+    toast(t('comp.enqueued', { file: fileName, count: (data.queue || []).length }));
+  } else if (String(data.error || '').includes('COMPRESS_ALREADY_QUEUED')) {
+    toast(t('comp.alreadyQueued'));
+  } else {
+    toast(data.error || t('toast.compFailed'));
+  }
+}
+
+async function deleteRecording(fileName) {
+  if (!confirm(t('rec.confirmDelete', { file: fileName }))) return;
+  const res = await fetch(`/api/recordings/file/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+  if (res.ok) {
+    toast(t('toast.deleted', { file: fileName }));
+    refreshRecordings();
+  }
+}
+
+async function openRecordingsDir() {
+  const res = await fetch('/api/recordings/open-dir', { method: 'POST' });
+  if (!res.ok) toast(t('toast.openDirFailed'));
+}
+
+async function refreshRecordings() {
+  const res = await fetch('/api/recordings');
+  if (res.ok) renderRecordings(await res.json());
+}
+
+function setRecFilter(f) {
+  recFilter = f;
+  document.getElementById('recFilterAll').classList.toggle('active', f === 'all');
+  document.getElementById('recFilterMp4').classList.toggle('active', f === 'mp4');
+  document.getElementById('recFilterRaw').classList.toggle('active', f === 'raw');
+  renderRecordings(lastRecordings);
+}
+
+function renderRecordings(list) {
+  lastRecordings = list || [];
+  const totalBytes = lastRecordings.reduce((acc, item) => acc + (item.size_bytes || 0), 0);
+  const count = lastRecordings.length;
+
+  document.getElementById('teleVaultSize').textContent = fmtBytes(totalBytes);
+  document.getElementById('teleVaultCount').textContent = t('tele.vaultFiles', { count });
+  updateVaultSummary();
+
+  const railBadge = document.getElementById('railVaultBadge');
+  railBadge.textContent = count > 99 ? '99+' : String(count);
+  railBadge.classList.toggle('show', count > 0);
+
+  const query = (document.getElementById('recSearchInput').value || '').trim().toLowerCase();
+  const filtered = lastRecordings.filter(item => {
+    if (recFilter === 'mp4' && item.is_raw) return false;
+    if (recFilter === 'raw' && !item.is_raw) return false;
+    if (query && !(item.file_name || '').toLowerCase().includes(query)) return false;
+    return true;
+  });
+
+  const tb = document.getElementById('recTableBody');
+  if (!filtered.length) {
+    const emptyMsg = count === 0 ? t('rec.empty') : t('rec.emptyFiltered');
+    tb.innerHTML = `<tr><td colspan="4" class="vault-empty"><div class="vault-empty-icon"><i data-lucide="folder-open" class="lucide-lg"></i></div><div>${esc(emptyMsg)}</div></td></tr>`;
+    refreshIcons();
+    return;
+  }
+
+  tb.innerHTML = filtered.map(item => `
+    <tr>
+      <td>
+        <div class="file-cell">
+          <span class="pill pill-xs ${item.is_raw ? 'is-amber' : 'is-live'}">${item.is_raw ? 'RAW' : 'MP4'}</span>
+          <span class="file-name">${esc(item.file_name)}</span>
+        </div>
+      </td>
+      <td><span class="pill pill-xs mono">${fmtBytes(item.size_bytes)}</span></td>
+      <td class="mono file-meta-time">${esc(item.modified)}</td>
+      <td>
+        <div class="row-actions">
+          ${item.extension === 'mp4'
+            ? `<button type="button" class="btn btn-primary btn-sm btn-pill" onclick="playLocalRecording('${esc(item.file_name)}')"><i data-lucide="play" class="lucide-sm"></i>${esc(t('rec.play'))}</button>`
+            : ''}
+          <button type="button" class="btn btn-success btn-sm btn-pill" onclick="compressRecording('${esc(item.file_name)}')"><i data-lucide="sparkles" class="lucide-sm"></i>${esc(t('rec.compress'))}</button>
+          <a class="btn btn-sm btn-pill" href="/api/recordings/file/${encodeURIComponent(item.file_name)}" download="${esc(item.file_name)}"><i data-lucide="download" class="lucide-sm"></i>${esc(t('rec.download'))}</a>
+          <button type="button" class="btn btn-danger-ghost btn-sm btn-icon btn-pill" onclick="deleteRecording('${esc(item.file_name)}')" title="${esc(t('rec.delete'))}"><i data-lucide="trash-2" class="lucide-sm"></i></button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+  refreshIcons();
+}
+
+/* FC2 Live Chat */
+function renderChatState(st) {
+  if (!st) return;
+  lastChatState = st;
+  const dot = document.getElementById('chatDot');
+  const countPill = document.getElementById('chatCountPill');
+  const detail = document.getElementById('chatStatusDetail');
+  const infoBox = document.getElementById('chatRoomInfo');
+  const infoText = document.getElementById('chatRoomInfoText');
+
+  document.getElementById('chatRoomPillText').textContent = '#' + st.room_id;
+  document.getElementById('openFc2Link').href = `${st.domain}/${st.room_id}/`;
+
+  if (st.connected_ws) {
+    dot.className = 'dot green';
+    countPill.textContent = String(st.user_count || 0);
+    countPill.className = 'pill is-live mono';
+  } else if (st.status === 'waiting_online') {
+    dot.className = 'dot amber';
+    countPill.textContent = '0';
+    countPill.className = 'pill is-amber mono';
+  } else if (st.status === 'error') {
+    dot.className = 'dot red';
+    countPill.textContent = '!';
+    countPill.className = 'pill is-rec mono';
+  } else {
+    dot.className = 'dot';
+    countPill.textContent = '·';
+    countPill.className = 'pill mono';
+  }
+
+  const detailKey = `chat.detail_${st.status}`;
+  const localizedDetail = (I18N[currentLang] && I18N[currentLang][detailKey])
+    ? t(detailKey, { room: st.room_id })
+    : (st.status_detail || '');
+  detail.textContent = (st.room_title ? `${st.room_title} — ` : '') + localizedDetail;
+
+  if (st.room_info) {
+    infoText.textContent = st.room_info;
+    infoBox.classList.add('show');
+  } else {
+    infoBox.classList.remove('show');
+  }
+}
+
+function renderChatRowElement(m) {
+  const div = document.createElement('div');
+  if (m.sys_code === 'connected') {
+    div.className = 'chat-row is-sys';
+    div.innerHTML = `<span class="chat-time mono">${esc(m.timestamp)}</span><strong>${esc(t('chat.sysUser'))}:</strong> ${esc(t('chat.sysConnected', { room: m.sys_arg || '' }))}`;
+    return div;
+  }
+  if (m.sys_code === 'admin_notice') {
+    div.className = 'chat-row is-sys';
+    div.innerHTML = `<span class="chat-time mono">${esc(m.timestamp)}</span><strong>${esc(t('chat.adminNotice'))}:</strong> ${esc(m.text)}`;
+    return div;
+  }
+  const isHost = !m.is_system && !m.anonymous && m.user_name && lastChatState && lastChatState.host_name && m.user_name === lastChatState.host_name;
+  div.className = 'chat-row' + (m.is_system ? ' is-sys' : (isHost ? ' is-host' : ''));
+  const displayName = m.user_name || t('chat.anonUser');
+  const color = m.is_system ? 'var(--accent-ink)' : authorColor(displayName);
+  if (m.is_system) {
+    div.innerHTML = `<span class="chat-time mono">${esc(m.timestamp)}</span><strong>${esc(displayName)}:</strong> ${esc(m.text)}`;
+  } else {
+    const tag = isHost
+      ? `<span class="chat-tag host">${esc(t('chat.hostBadge'))}</span>`
+      : (m.anonymous ? `<span class="chat-tag anon">${esc(t('chat.anonBadge'))}</span>` : '');
+    const authorHtml = (m.anonymous && !m.user_name)
+      ? ''
+      : `<span class="chat-author" style="color:${color};">${esc(displayName)}</span>`;
+    div.innerHTML = `<span class="chat-time mono">${esc(m.timestamp)}</span>${tag}${authorHtml}<span class="chat-text">${esc(m.text)}</span>`;
+  }
+  return div;
+}
+
+function rerenderChatHistory() {
+  const box = document.getElementById('chatMessages');
+  box.innerHTML = '';
+  chatHistoryCache.forEach(m => box.appendChild(renderChatRowElement(m)));
+  if (chatAutoScroll) box.scrollTop = box.scrollHeight;
+}
+
+function appendChatMessage(m, animate = true) {
+  chatHistoryCache.push(m);
+  while (chatHistoryCache.length > 300) chatHistoryCache.shift();
+  const box = document.getElementById('chatMessages');
+  const row = renderChatRowElement(m);
+  if (animate) row.classList.add('is-new');
+  if (animate && isHostMessage(m)) {
+    row.classList.add('is-host-ping');
+    if (hostMsgSoundEnabled) playHostChime(false);
+  }
+  box.appendChild(row);
+  while (box.children.length > 300) box.removeChild(box.firstChild);
+  if (chatAutoScroll) {
+    box.scrollTop = box.scrollHeight;
+  } else {
+    document.getElementById('chatJumpBtn').classList.add('show');
+  }
+}
+
+async function sendChat() {
+  if (sendingChat) return;
+  const input = document.getElementById('chatInput');
+  const btn = document.getElementById('btnSendChat');
+  const text = input.value.trim();
+  if (!text) return;
+  const isAnon = document.getElementById('chkAnonymous').checked;
+  const payload = {
+    comment: text,
+    user_name: document.getElementById('chatNick').value.trim() || (currentLang === 'en' ? 'Anonymous' : '匿名'),
+    anonymous: isAnon,
+    lang: 'ja',
+    size: 'middle',
+    color: 'black'
+  };
+  sendingChat = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add('is-sending');
+  }
+  try {
+    const res = await fetch('/api/chat/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      input.value = '';
+    } else {
+      toast(localizeError(data.error) || `${t('toast.sendFailed')} (${res.status})`);
+    }
+  } catch (e) {
+    toast(t('toast.sendFailed') + (e && e.message ? `: ${e.message}` : ''));
+  } finally {
+    sendingChat = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.remove('is-sending');
+    }
+    input.focus();
+  }
+}
+
+async function switchChatRoom() {
+  const room_id = document.getElementById('chatRoomInput').value.trim();
+  if (!room_id) return;
+  chatHistoryCache = [];
+  document.getElementById('chatMessages').innerHTML = '';
+  document.getElementById('chatRoomPillText').textContent = '#' + room_id;
+  await fetch('/api/chat/room', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ domain: 'https://guangdongvideo.com', room_id })
+  });
+  toast(t('toast.chatSwitched', { room: room_id }));
+}
+
+async function reconnectChat() {
+  await fetch('/api/chat/reconnect', { method: 'POST' });
+  toast(t('toast.chatReconnecting'));
+}
+
+async function syncChatState() {
+  try {
+    const res = await fetch('/api/chat/state');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.state) renderChatState(data.state);
+    if (Array.isArray(data.history)) {
+      chatHistoryCache = data.history.slice(-300);
+      rerenderChatHistory();
+    }
+  } catch (_) {}
+}
+
+function connectWs() {
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${proto}//${location.host}/ws/events`);
+  ws.onopen = () => {
+    if (wsConnectedBefore) syncChatState();
+    wsConnectedBefore = true;
+  };
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'picarto_status') renderPicarto(msg.data, true);
+      else if (msg.type === 'recorder_state') renderRecorder(msg.data);
+      else if (msg.type === 'compression_state') renderCompression(msg.data);
+      else if (msg.type === 'compression_queue') renderCompressionQueue(msg.data);
+      else if (msg.type === 'chat_state') renderChatState(msg.data);
+      else if (msg.type === 'chat_message') appendChatMessage(msg.data);
+      else if (msg.type === 'window_state' && msg.data) renderAlwaysOnTop(!!msg.data.always_on_top);
+      else if (msg.type === 'update_state' && msg.data) renderUpdateState(msg.data);
+      else if (msg.type === 'live_alert' && msg.data) toast(t('toast.liveAlert', { channel: msg.data.channel || '' }));
+    } catch (_) {}
+  };
+  ws.onclose = () => {
+    if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = setTimeout(connectWs, 2500);
+  };
+}
+
+bootstrap();
+</script>
+</body>
+</html>

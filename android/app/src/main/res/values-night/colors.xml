@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_app">#09090C</color>
+    <color name="bg_surface">#121217</color>
+    <color name="bg_subtle">#1B1B22</color>
+    <color name="bg_subtle_hover">#26262F</color>
+    <color name="border">#25252E</color>
+    <color name="border_subtle">#1C1C24</color>
+    <color name="border_strong">#383846</color>
+
+    <color name="text_primary">#F4F4F6</color>
+    <color name="text_secondary">#A1A1AD</color>
+    <color name="text_muted">#70707D</color>
+
+    <color name="accent">#38BDF8</color>
+    <color name="accent_hover">#0EA5E9</color>
+    <color name="accent_soft">#2438BDF8</color>
+    <color name="accent_border">#5238BDF8</color>
+    <color name="accent_ink">#7DD3FC</color>
+
+    <color name="live">#34D399</color>
+    <color name="live_soft">#2434D399</color>
+    <color name="live_border">#4D34D399</color>
+    <color name="live_ink">#6EE7B7</color>
+
+    <color name="danger">#FB7185</color>
+    <color name="danger_soft">#24FB7185</color>
+    <color name="danger_border">#4DFB7185</color>
+    <color name="danger_ink">#FDA4AF</color>
+
+    <color name="amber_bg">#1A160B</color>
+    <color name="amber_soft">#28F59E0B</color>
+    <color name="amber_border">#48F59E0B</color>
+    <color name="amber_ink">#FCD34D</color>
+
+    <color name="hud_bg">#CC0B0D12</color>
+    <color name="hud_stroke">#3DFFFFFF</color>
+
+    <color name="offline_grad_start">#101116</color>
+    <color name="offline_grad_mid">#161822</color>
+    <color name="offline_grad_end">#0D0E13</color>
+</resources>
