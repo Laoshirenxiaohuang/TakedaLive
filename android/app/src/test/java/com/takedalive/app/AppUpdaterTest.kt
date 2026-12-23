@@ -74,4 +74,25 @@ class AppUpdaterTest {
         assertEquals("https://example.com/TakedaLive-Android.apk", parsed.downloadUrl)
         assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", parsed.expectedSha256)
     }
+
+    @Test
+    fun fixedRepoAndNotesSummarizerStripShaBoilerplate() {
+        assertEquals("Laoshirenxiaohuang/TakedaLive", AppUpdater.FIXED_UPDATE_REPO)
+        val raw = """
+            ## TakedaLive v1.2.0
+
+            ### Highlights
+            - **Fix**: Language switch crash resolved
+            - **UI**: Compact offline overlay
+
+            ### Assets & SHA-256
+            - `TakedaLive-Android.apk` — `C27B574F0BCDA737193598D8CBDC2184F300ABB2EF547E09CF14A54DA0E93419`
+            > Windows note
+        """.trimIndent()
+        val summary = AppUpdater.summarizeReleaseNotes(raw)
+        assertTrue(summary.contains("Language switch crash resolved"))
+        assertTrue(summary.contains("Compact offline overlay"))
+        assertFalse(summary.contains("C27B574F0BCDA7371935"))
+        assertFalse(summary.contains("Windows note"))
+    }
 }

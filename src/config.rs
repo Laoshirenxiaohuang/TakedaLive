@@ -74,12 +74,9 @@ pub struct AppConfig {
     pub host_msg_sound: bool,
     pub weak_network_mode: bool,
     pub auto_check_update: bool,
-    pub update_url: String,
     pub ui_lang: String,
     pub compression: CompressionSettings,
 }
-
-pub const DEFAULT_UPDATE_URL: &str = "Laoshirenxiaohuang/TakedaLive";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -95,7 +92,6 @@ struct PersistedConfig {
     host_msg_sound: bool,
     weak_network_mode: bool,
     auto_check_update: bool,
-    update_url: String,
     ui_lang: String,
     compression: CompressionSettings,
 }
@@ -114,7 +110,6 @@ impl Default for PersistedConfig {
             host_msg_sound: true,
             weak_network_mode: true,
             auto_check_update: true,
-            update_url: DEFAULT_UPDATE_URL.to_string(),
             ui_lang: "zh".to_string(),
             compression: CompressionSettings::default(),
         }
@@ -144,7 +139,6 @@ impl Default for AppConfig {
             host_msg_sound: true,
             weak_network_mode: true,
             auto_check_update: true,
-            update_url: DEFAULT_UPDATE_URL.to_string(),
             ui_lang: "zh".to_string(),
             compression: CompressionSettings::default(),
         }
@@ -158,7 +152,6 @@ impl AppConfig {
         cfg.snapshots_dir = base_dir.join("snapshots");
         cfg.chat_logs_dir = base_dir.join("chat_logs");
 
-        let mut update_url_set_by_config = false;
         let path = base_dir.join("config.json");
         if path.is_file() {
             match std::fs::read_to_string(&path) {
@@ -181,10 +174,6 @@ impl AppConfig {
                         cfg.host_msg_sound = p.host_msg_sound;
                         cfg.weak_network_mode = p.weak_network_mode;
                         cfg.auto_check_update = p.auto_check_update;
-                        if !p.update_url.trim().is_empty() {
-                            cfg.update_url = p.update_url.trim().to_string();
-                            update_url_set_by_config = true;
-                        }
                         cfg.ui_lang = if p.ui_lang.eq_ignore_ascii_case("en") {
                             "en".to_string()
                         } else {
@@ -199,15 +188,6 @@ impl AppConfig {
                 },
                 Err(e) => {
                     log_warn!("Failed to read config.json ({}), falling back to defaults", e);
-                }
-            }
-        }
-        if !update_url_set_by_config || cfg.update_url.trim().is_empty() {
-            let sidecar = base_dir.join("update_url.txt");
-            if let Ok(raw) = std::fs::read_to_string(&sidecar) {
-                if let Some(line) = raw.lines().map(|l| l.trim()).find(|l| !l.is_empty()) {
-                    cfg.update_url = line.to_string();
-                    log_info!("Loaded update_url from {}", sidecar.display());
                 }
             }
         }
@@ -228,7 +208,6 @@ impl AppConfig {
             host_msg_sound: self.host_msg_sound,
             weak_network_mode: self.weak_network_mode,
             auto_check_update: self.auto_check_update,
-            update_url: self.update_url.trim().to_string(),
             ui_lang: if self.ui_lang.eq_ignore_ascii_case("en") {
                 "en".to_string()
             } else {
@@ -279,7 +258,6 @@ mod tests {
         cfg.host_msg_sound = false;
         cfg.weak_network_mode = false;
         cfg.auto_check_update = false;
-        cfg.update_url = "https://example.com/update.json".into();
         cfg.ui_lang = "en".into();
         cfg.compression.backend = EncodeBackendMode::Cpu;
         cfg.compression.codec = VideoCodec::Hevc;
@@ -298,7 +276,6 @@ mod tests {
         assert!(!loaded.host_msg_sound);
         assert!(!loaded.weak_network_mode);
         assert!(!loaded.auto_check_update);
-        assert_eq!(loaded.update_url, "https://example.com/update.json");
         assert_eq!(loaded.ui_lang, "en");
         assert_eq!(loaded.compression, cfg.compression);
         assert_eq!(loaded.recordings_dir, dir.join("recordings"));
@@ -320,16 +297,20 @@ mod tests {
         assert!(loaded.host_msg_sound);
         assert!(loaded.weak_network_mode);
         assert!(loaded.auto_check_update);
-        assert_eq!(loaded.update_url, DEFAULT_UPDATE_URL);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn config_load_update_url_sidecar_when_empty() {
-        let dir = temp_test_dir("sidecar");
-        std::fs::write(dir.join("update_url.txt"), "\n  owner/repo  \n").unwrap();
+    fn config_ignores_legacy_update_url_key() {
+        let dir = temp_test_dir("legacy_upd");
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"picarto_channel":"TestCh","update_url":"https://evil.example.com/u.json","auto_check_update":false}"#,
+        )
+        .unwrap();
         let loaded = AppConfig::load_from_dir(&dir);
-        assert_eq!(loaded.update_url, "owner/repo");
+        assert_eq!(loaded.picarto_channel, "TestCh");
+        assert!(!loaded.auto_check_update);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

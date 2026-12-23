@@ -35,10 +35,13 @@ import com.takedalive.app.storage.SnapshotItem
 import com.takedalive.app.storage.SnapshotStore
 import java.util.Locale
 
-class VaultBottomSheet(
-    private val chatLogStore: ChatLogStore
-) : BottomSheetDialogFragment() {
+interface VaultHost {
+    val chatLogs: ChatLogStore
+}
 
+class VaultBottomSheet : BottomSheetDialogFragment() {
+
+    private lateinit var chatLogStore: ChatLogStore
     private lateinit var rvVault: RecyclerView
     private lateinit var tvEmpty: TextView
     private lateinit var btnTabSnaps: TextView
@@ -52,6 +55,12 @@ class VaultBottomSheet(
     ): View = inflater.inflate(R.layout.sheet_vault, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val host = activity as? VaultHost
+        if (host == null) {
+            dismissAllowingStateLoss()
+            return
+        }
+        chatLogStore = host.chatLogs
         rvVault = view.findViewById(R.id.rvVault)
         tvEmpty = view.findViewById(R.id.tvVaultEmpty)
         btnTabSnaps = view.findViewById(R.id.btnTabSnaps)

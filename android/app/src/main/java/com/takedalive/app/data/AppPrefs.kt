@@ -47,17 +47,17 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATE, value).apply()
 
-    var updateUrl: String
-        get() = prefs.getString(KEY_UPDATE_URL, DEFAULT_UPDATE_URL).orEmpty().trim()
-        set(value) = prefs.edit().putString(KEY_UPDATE_URL, value.trim()).apply()
-
     var themeMode: String
         get() = if (prefs.getString(KEY_THEME_MODE, "light") == "dark") "dark" else "light"
-        set(value) = prefs.edit().putString(KEY_THEME_MODE, if (value == "dark") "dark" else "light").apply()
+        set(value) {
+            prefs.edit().putString(KEY_THEME_MODE, if (value == "dark") "dark" else "light").commit()
+        }
 
     var uiLang: String
         get() = if (prefs.getString(KEY_UI_LANG, "zh") == "en") "en" else "zh"
-        set(value) = prefs.edit().putString(KEY_UI_LANG, if (value == "en") "en" else "zh").apply()
+        set(value) {
+            prefs.edit().putString(KEY_UI_LANG, if (value == "en") "en" else "zh").commit()
+        }
 
     var chatAnonymous: Boolean
         get() = prefs.getBoolean(KEY_CHAT_ANON, true)
@@ -79,7 +79,6 @@ class AppPrefs(context: Context) {
         private const val KEY_HOST_MSG_SOUND = "host_msg_sound"
         private const val KEY_WEAK_NETWORK_MODE = "weak_network_mode"
         private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
-        private const val KEY_UPDATE_URL = "update_url"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_UI_LANG = "ui_lang"
         private const val KEY_CHAT_ANON = "chat_anonymous"
@@ -88,6 +87,5 @@ class AppPrefs(context: Context) {
         const val DEFAULT_CHANNEL = "TakedaHiromitu01"
         const val DEFAULT_DOMAIN = "https://guangdongvideo.com"
         const val DEFAULT_ROOM = "63167738"
-        const val DEFAULT_UPDATE_URL = "Laoshirenxiaohuang/TakedaLive"
     }
 }

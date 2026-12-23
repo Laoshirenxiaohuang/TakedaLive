@@ -2,6 +2,7 @@ package com.takedalive.app.ui
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -25,7 +26,6 @@ import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
-import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -68,13 +68,28 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: AppPrefs
     private lateinit var chatLogStore: ChatLogStore
     private lateinit var chatClient: Fc2ChatClient
     private val chatAdapter = ChatAdapter()
+
+    override val appPrefs: AppPrefs
+        get() = prefs
+
+    override val chatLogs: ChatLogStore
+        get() = chatLogStore
+
+    override fun attachBaseContext(newBase: Context) {
+        val lang = AppPrefs(newBase).uiLang
+        val locale = if (lang == "en") Locale.ENGLISH else Locale.SIMPLIFIED_CHINESE
+        Locale.setDefault(locale)
+        val cfg = Configuration(newBase.resources.configuration)
+        cfg.setLocale(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(cfg))
+    }
 
     private var player: ExoPlayer? = null
     private var currentStreamUrl: String? = null
@@ -126,7 +141,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = AppPrefs(this)
-        applySavedAppearance()
         super.onCreate(savedInstanceState)
 
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -160,30 +174,14 @@ class MainActivity : AppCompatActivity() {
         }
         refreshPicartoNow()
 
-        if (prefs.autoCheckUpdate && prefs.updateUrl.isNotBlank()) {
+        if (prefs.autoCheckUpdate) {
             lifecycleScope.launch {
                 delay(3000L)
                 AppUpdater.checkNow(
-                    prefs.updateUrl,
                     BuildConfig.VERSION_NAME,
                     BuildConfig.VERSION_CODE
                 )
             }
-        }
-    }
-
-    private fun applySavedAppearance() {
-        val targetNight = if (prefs.themeMode == "dark") {
-            AppCompatDelegate.MODE_NIGHT_YES
-        } else {
-            AppCompatDelegate.MODE_NIGHT_NO
-        }
-        if (AppCompatDelegate.getDefaultNightMode() != targetNight) {
-            AppCompatDelegate.setDefaultNightMode(targetNight)
-        }
-        val targetLocales = LocaleListCompat.forLanguageTags(prefs.uiLang)
-        if (AppCompatDelegate.getApplicationLocales() != targetLocales) {
-            AppCompatDelegate.setApplicationLocales(targetLocales)
         }
     }
 
@@ -269,90 +267,17 @@ class MainActivity : AppCompatActivity() {
         // Top bar quick rail controls
         binding.btnThemeQuick.setOnClickListener {
             val next = if (prefs.themeMode == "dark") "light" else "dark"
-            prefs.themeMode = next
-            AppCompatDelegate.setDefaultNightMode(
-                if (next == "dark") AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-            )
+            onThemeChanged(next)
         }
         binding.btnLangQuick.setOnClickListener {
             val next = if (prefs.uiLang == "en") "zh" else "en"
-            prefs.uiLang = next
-            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(next))
+            onLangChanged(next)
         }
         binding.btnVault.setOnClickListener {
-            VaultBottomSheet(chatLogStore).show(supportFragmentManager, "vault")
+            VaultBottomSheet().show(supportFragmentManager, "vault")
         }
         binding.btnSettings.setOnClickListener {
-            SettingsBottomSheet(
-                prefs = prefs,
-                onChannelChanged = { ch ->
-                    prefs.picartoChannel = ch
-                    currentStreamUrl = null
-                    stopPlayback()
-                    refreshPicartoNow()
-                    if (prefs.backgroundMonitor) LiveMonitorService.checkNow(this)
-                },
-                onRoomChanged = { room ->
-                    prefs.fc2RoomId = room
-                    binding.etRoomId.setText(room)
-                    binding.tvRoomChipText.text = "#$room"
-                    chatClient.switchRoom(prefs.fc2Domain, room)
-                },
-                onAutoSaveChanged = { enabled ->
-                    prefs.autoSaveChat = enabled
-                    binding.swAutoSaveDrawer.isChecked = enabled
-                },
-                onHostSoundChanged = { enabled ->
-                    prefs.hostMsgSound = enabled
-                    renderHostSoundBtn()
-                },
-                onTestHostSound = {
-                    HostChimePlayer.play(force = true)
-                },
-                onWeakNetChanged = { enabled ->
-                    prefs.weakNetworkMode = enabled
-                    renderWeakNetChip()
-                    currentStreamUrl = null
-                    setupPlayer()
-                    currentPicarto?.let { if (it.online || it.streaming) playCurrentStream(it) }
-                },
-                onMonitorChanged = { enabled ->
-                    prefs.backgroundMonitor = enabled
-                    if (enabled) ensureNotifPermissionAndStartMonitor()
-                    else LiveMonitorService.stop(this)
-                },
-                onNotifyChanged = { enabled ->
-                    prefs.notifyOnLive = enabled
-                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        requestNotificationPermissionIfNeeded()
-                    }
-                },
-                onTestAlert = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        requestNotificationPermissionIfNeeded()
-                    } else {
-                        LiveMonitorService.postTestAlert(this, prefs)
-                    }
-                },
-                onThemeChanged = { mode ->
-                    prefs.themeMode = mode
-                    AppCompatDelegate.setDefaultNightMode(
-                        if (mode == "dark") AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-                    )
-                },
-                onLangChanged = { lang ->
-                    prefs.uiLang = lang
-                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang))
-                },
-                onCheckUpdate = { url -> triggerUpdateCheck(url) },
-                onDownloadOrInstallUpdate = { handleUpdatePrimaryAction() },
-                onCancelUpdate = {
-                    AppUpdater.cancelDownload()
-                    Toast.makeText(this, R.string.update_toast_cancelled, Toast.LENGTH_SHORT).show()
-                }
-            ).show(supportFragmentManager, "settings")
+            SettingsBottomSheet().show(supportFragmentManager, "settings")
         }
 
         // Update strip buttons
@@ -524,10 +449,97 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun triggerUpdateCheck(url: String) {
+    // SettingsHost callbacks (survive recreate/rotation safely)
+    override fun onChannelChanged(channel: String) {
+        prefs.picartoChannel = channel
+        currentStreamUrl = null
+        stopPlayback()
+        refreshPicartoNow()
+        if (prefs.backgroundMonitor) LiveMonitorService.checkNow(this)
+    }
+
+    override fun onRoomChanged(room: String) {
+        prefs.fc2RoomId = room
+        binding.etRoomId.setText(room)
+        binding.tvRoomChipText.text = "#$room"
+        chatClient.switchRoom(prefs.fc2Domain, room)
+    }
+
+    override fun onAutoSaveChanged(enabled: Boolean) {
+        prefs.autoSaveChat = enabled
+        binding.swAutoSaveDrawer.isChecked = enabled
+    }
+
+    override fun onHostSoundChanged(enabled: Boolean) {
+        prefs.hostMsgSound = enabled
+        renderHostSoundBtn()
+    }
+
+    override fun onTestHostSound() {
+        HostChimePlayer.play(force = true)
+    }
+
+    override fun onWeakNetChanged(enabled: Boolean) {
+        prefs.weakNetworkMode = enabled
+        renderWeakNetChip()
+        currentStreamUrl = null
+        setupPlayer()
+        currentPicarto?.let { if (it.online || it.streaming) playCurrentStream(it) }
+    }
+
+    override fun onMonitorChanged(enabled: Boolean) {
+        prefs.backgroundMonitor = enabled
+        if (enabled) ensureNotifPermissionAndStartMonitor()
+        else LiveMonitorService.stop(this)
+    }
+
+    override fun onNotifyChanged(enabled: Boolean) {
+        prefs.notifyOnLive = enabled
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestNotificationPermissionIfNeeded()
+        }
+    }
+
+    override fun onTestAlert() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotificationPermissionIfNeeded()
+        } else {
+            LiveMonitorService.postTestAlert(this, prefs)
+        }
+    }
+
+    override fun onThemeChanged(mode: String) {
+        prefs.themeMode = mode
+        AppCompatDelegate.setDefaultNightMode(
+            if (mode == "dark") AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        )
+    }
+
+    override fun onLangChanged(lang: String) {
+        if (prefs.uiLang == lang) return
+        prefs.uiLang = lang
+        recreate()
+    }
+
+    override fun onCheckUpdate() {
+        triggerUpdateCheck()
+    }
+
+    override fun onDownloadOrInstallUpdate() {
+        handleUpdatePrimaryAction()
+    }
+
+    override fun onCancelUpdate() {
+        AppUpdater.cancelDownload()
+        Toast.makeText(this, R.string.update_toast_cancelled, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun triggerUpdateCheck() {
         updateBannerDismissed = false
         lifecycleScope.launch {
-            val st = AppUpdater.checkNow(url, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            val st = AppUpdater.checkNow(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
             when (st.status) {
                 "available" -> Toast.makeText(
                     this@MainActivity,
@@ -539,7 +551,6 @@ class MainActivity : AppCompatActivity() {
                     getString(R.string.update_toast_up_to_date, st.currentVersion),
                     Toast.LENGTH_SHORT
                 ).show()
-                "unconfigured" -> Toast.makeText(this@MainActivity, R.string.update_err_empty, Toast.LENGTH_SHORT).show()
                 "error" -> Toast.makeText(this@MainActivity, st.message, Toast.LENGTH_SHORT).show()
             }
         }

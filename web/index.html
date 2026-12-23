@@ -603,34 +603,30 @@
         </div>
       </div>
 
-      <!-- Software Update Card -->
+      <!-- Software Update Card (minimal, fixed official repo) -->
       <div class="card settings-section">
-        <div class="section-head">
-          <div>
-            <div class="section-title" data-i18n="update.title">软件自动更新</div>
-            <div class="section-desc" data-i18n="update.subtitle">支持 GitHub Releases（owner/repo）或自定义 update.json 清单，更新后自动保留配置与记录</div>
+        <div class="section-head" style="margin-bottom:4px;">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <div class="section-title" data-i18n="update.title">软件更新</div>
+            <span id="updateVersionPill" class="pill pill-xs mono">v1.1.1</span>
+            <span id="updateStatusPill" class="pill pill-xs" data-i18n="update.statusIdle">待检查</span>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <span id="updateVersionPill" class="pill mono">v1.1.0</span>
-            <span id="updateStatusPill" class="pill" data-i18n="update.statusIdle">待检查</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <button id="btnCheckUpdate" type="button" class="btn btn-sm btn-pill" onclick="checkForUpdates()">
+              <i data-lucide="refresh-cw" class="lucide-sm"></i>
+              <span data-i18n="update.check">检查更新</span>
+            </button>
+            <button id="btnActionUpdate" type="button" class="btn btn-primary btn-sm btn-pill" onclick="handleUpdatePrimaryAction()" style="display:none;">
+              <i data-lucide="download" class="lucide-sm"></i>
+              <span id="btnActionUpdateText" data-i18n="update.download">下载更新</span>
+            </button>
+            <button id="btnCancelUpdateCard" type="button" class="btn btn-danger-ghost btn-sm btn-pill" onclick="cancelUpdate()" style="display:none;">
+              <span data-i18n="update.cancel">取消</span>
+            </button>
+            <a id="updateReleaseLink" href="#" target="_blank" class="btn btn-sm btn-icon btn-pill" style="display:none;" data-i18n-title="update.openRelease" title="打开版本页面">
+              <i data-lucide="external-link" class="lucide-sm"></i>
+            </a>
           </div>
-        </div>
-        <div class="update-source-row">
-          <input id="updateUrlInput" class="input-sm mono" style="flex:1;min-width:0;height:32px;" data-i18n-placeholder="update.urlPlaceholder" placeholder="owner/repo 或 https://example.com/update.json" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)checkForUpdates(true)">
-          <button id="btnCheckUpdate" type="button" class="btn btn-sm btn-pill" onclick="checkForUpdates(true)">
-            <i data-lucide="refresh-cw" class="lucide-sm"></i>
-            <span data-i18n="update.check">检查更新</span>
-          </button>
-          <button id="btnActionUpdate" type="button" class="btn btn-primary btn-sm btn-pill" onclick="handleUpdatePrimaryAction()" style="display:none;">
-            <i data-lucide="download" class="lucide-sm"></i>
-            <span id="btnActionUpdateText" data-i18n="update.download">下载更新</span>
-          </button>
-          <button id="btnCancelUpdateCard" type="button" class="btn btn-danger-ghost btn-sm btn-pill" onclick="cancelUpdate()" style="display:none;">
-            <span data-i18n="update.cancel">取消</span>
-          </button>
-          <a id="updateReleaseLink" href="#" target="_blank" class="btn btn-sm btn-icon btn-pill" style="display:none;" data-i18n-title="update.openRelease" title="打开版本页面">
-            <i data-lucide="external-link" class="lucide-sm"></i>
-          </a>
         </div>
         <div id="updateCardProgress" class="update-progress-wrap">
           <div class="comp-bar-track">
@@ -638,12 +634,9 @@
           </div>
         </div>
         <div id="updateDetailBox" class="update-notes-box"></div>
-        <div class="toggle-list" style="margin-top:8px;">
-          <div class="toggle-row">
-            <div>
-              <div class="toggle-info-title" data-i18n="update.autoCheck">启动时自动检查更新</div>
-              <div class="toggle-info-desc" data-i18n="update.autoCheckDesc">仅在填写更新源后于启动 4 秒时静默检查，不打断观看</div>
-            </div>
+        <div class="toggle-list" style="margin-top:6px;">
+          <div class="toggle-row" style="padding:8px 0 2px;">
+            <div class="toggle-info-title" data-i18n="update.autoCheck">启动时自动检查更新</div>
             <label class="rx-switch">
               <input type="checkbox" id="chkAutoCheckUpdate" checked onchange="saveSettings()">
               <span class="rx-track"><span class="rx-thumb"></span></span>
@@ -1094,38 +1087,32 @@ const I18N = {
     'toast.hostSoundOff': '已静音主播发言提示音',
     'toast.weakNetOn': '已开启弱网流畅缓冲模式',
     'toast.weakNetOff': '已切换至低延迟模式',
-    'update.title': '软件自动更新',
-    'update.subtitle': '支持 GitHub Releases（owner/repo）或自定义 update.json 清单，更新后自动保留配置与记录',
-    'update.urlPlaceholder': 'owner/repo 或 https://example.com/update.json',
+    'update.title': '软件更新',
     'update.autoCheck': '启动时自动检查更新',
-    'update.autoCheckDesc': '仅在填写更新源后于启动 4 秒时静默检查，不打断观看',
     'update.check': '检查更新',
     'update.download': '下载更新',
     'update.apply': '重启安装',
     'update.cancel': '取消',
-    'update.openRelease': '打开版本页面',
+    'update.openRelease': '查看版本',
     'update.availableTitle': '发现新版本',
     'update.readyTitle': '更新已就绪',
     'update.statusIdle': '待检查',
-    'update.statusUnconfigured': '未配置更新源',
     'update.statusChecking': '检查中...',
     'update.statusUpToDate': '已是最新',
     'update.statusAvailable': '有新版本',
     'update.statusDownloading': '下载中',
-    'update.statusReady': '待重启安装',
-    'update.statusApplying': '正在更新...',
-    'update.statusError': '更新失败',
-    'update.errEmptyUrl': '请先填写 GitHub 仓库（owner/repo）或 update.json 地址',
-    'update.errInvalidUrl': '更新源地址格式无效',
-    'update.errNoAsset': '该版本未包含 Windows .exe / .zip 安装包',
-    'update.errSha256': 'SHA-256 校验失败，已丢弃文件',
-    'update.errInvalidPkg': '下载文件格式无效',
-    'update.errRecording': '当前正在录制，请先停止录制再更新',
-    'update.toastUpToDate': '当前已是最新版本 v{ver}',
+    'update.statusReady': '待重启',
+    'update.statusApplying': '更新中...',
+    'update.statusError': '检查失败',
+    'update.errNoAsset': '未找到 Windows 安装包',
+    'update.errSha256': 'SHA-256 校验失败',
+    'update.errInvalidPkg': '安装包格式无效',
+    'update.errRecording': '请先停止录制再更新',
+    'update.toastUpToDate': '已是最新版本 v{ver}',
     'update.toastAvailable': '发现新版本 v{ver}',
-    'update.toastReady': '新版本已下载并校验完成，点击重启安装',
-    'update.toastCancelled': '已取消更新下载',
-    'update.toastApplying': '正在重启并替换主程序...'
+    'update.toastReady': '下载完成，点击重启安装',
+    'update.toastCancelled': '已取消下载',
+    'update.toastApplying': '正在重启更新...'
   },
   en: {
     pageTitle: 'TakedaLive - Picarto Live Player/Recorder & FC2 Anonymous Chat',
@@ -1356,38 +1343,32 @@ const I18N = {
     'toast.hostSoundOff': 'Host message chime muted',
     'toast.weakNetOn': 'Weak-network smooth buffering enabled',
     'toast.weakNetOff': 'Switched to low-latency playback mode',
-    'update.title': 'Software Auto-Update',
-    'update.subtitle': 'Supports GitHub Releases (owner/repo) or custom update.json; preserves config and logs',
-    'update.urlPlaceholder': 'owner/repo or https://example.com/update.json',
-    'update.autoCheck': 'Check for updates on startup',
-    'update.autoCheckDesc': 'Silently checks 4s after launch only when an update source is configured',
-    'update.check': 'Check Now',
+    'update.title': 'Updates',
+    'update.autoCheck': 'Check on startup',
+    'update.check': 'Check',
     'update.download': 'Download',
-    'update.apply': 'Restart & Install',
+    'update.apply': 'Restart',
     'update.cancel': 'Cancel',
-    'update.openRelease': 'Open Release Page',
+    'update.openRelease': 'Release Page',
     'update.availableTitle': 'Update Available',
     'update.readyTitle': 'Update Ready',
     'update.statusIdle': 'Idle',
-    'update.statusUnconfigured': 'No Source',
     'update.statusChecking': 'Checking...',
     'update.statusUpToDate': 'Up to Date',
-    'update.statusAvailable': 'Update Ready',
+    'update.statusAvailable': 'New Version',
     'update.statusDownloading': 'Downloading',
-    'update.statusReady': 'Ready to Install',
+    'update.statusReady': 'Ready',
     'update.statusApplying': 'Applying...',
-    'update.statusError': 'Error',
-    'update.errEmptyUrl': 'Enter a GitHub repo (owner/repo) or update.json URL first',
-    'update.errInvalidUrl': 'Invalid update source URL',
-    'update.errNoAsset': 'No Windows .exe / .zip asset found in this release',
-    'update.errSha256': 'SHA-256 verification failed; file discarded',
-    'update.errInvalidPkg': 'Downloaded package failed format validation',
-    'update.errRecording': 'Stop active recording before updating',
-    'update.toastUpToDate': 'You are on the latest version v{ver}',
-    'update.toastAvailable': 'New version v{ver} is available',
-    'update.toastReady': 'Update downloaded & verified. Click Restart & Install.',
-    'update.toastCancelled': 'Update download cancelled',
-    'update.toastApplying': 'Restarting to install update...'
+    'update.statusError': 'Failed',
+    'update.errNoAsset': 'No Windows asset found',
+    'update.errSha256': 'SHA-256 mismatch',
+    'update.errInvalidPkg': 'Invalid package file',
+    'update.errRecording': 'Stop recording before updating',
+    'update.toastUpToDate': 'Up to date (v{ver})',
+    'update.toastAvailable': 'New version v{ver} available',
+    'update.toastReady': 'Ready. Click Restart to install.',
+    'update.toastCancelled': 'Download cancelled',
+    'update.toastApplying': 'Restarting to update...'
   }
 };
 
@@ -1900,7 +1881,6 @@ async function bootstrap() {
     document.getElementById('chkWeakNet').checked = weakNetworkMode;
     document.getElementById('chkWeakNetSettings').checked = weakNetworkMode;
     document.getElementById('chkAutoCheckUpdate').checked = data.config.auto_check_update !== false;
-    document.getElementById('updateUrlInput').value = data.config.update_url || '';
     if (data.app_version) {
       document.getElementById('updateVersionPill').textContent = 'v' + data.app_version;
     }
@@ -2480,11 +2460,9 @@ async function clearCompressionQueue() {
   if (res.ok) toast(t('comp.queueCleared', { count: data.cleared || 0 }));
 }
 
-/* Auto-Update Controller */
+/* Auto-Update Controller (fixed official repo) */
 function localizeUpdateError(raw) {
   const s = String(raw || '');
-  if (s.includes('UPDATE_URL_EMPTY')) return t('update.errEmptyUrl');
-  if (s.includes('INVALID_UPDATE_URL')) return t('update.errInvalidUrl');
   if (s.includes('UPDATE_NO_ASSET')) return t('update.errNoAsset');
   if (s.includes('UPDATE_SHA256_MISMATCH')) return t('update.errSha256');
   if (s.includes('UPDATE_INVALID_EXE') || s.includes('UPDATE_INVALID_ZIP')) return t('update.errInvalidPkg');
@@ -2517,21 +2495,20 @@ function renderUpdateState(u) {
   const relLink = document.getElementById('updateReleaseLink');
   const detail = document.getElementById('updateDetailBox');
 
-  verPill.textContent = 'v' + (u.current_version || '1.1.0');
+  verPill.textContent = 'v' + (u.current_version || '1.1.1');
   const st = u.status || 'idle';
   const hasAlert = st === 'available' || st === 'downloading' || st === 'ready_to_apply';
   railDot.className = hasAlert ? 'rail-dot update' : 'rail-dot';
 
   const statusMap = {
-    idle: ['pill', 'update.statusIdle'],
-    unconfigured: ['pill', 'update.statusUnconfigured'],
-    checking: ['pill is-hw', 'update.statusChecking'],
-    up_to_date: ['pill is-live', 'update.statusUpToDate'],
-    available: ['pill is-hw', 'update.statusAvailable'],
-    downloading: ['pill is-hw', 'update.statusDownloading'],
-    ready_to_apply: ['pill is-live', 'update.statusReady'],
-    applying: ['pill is-live', 'update.statusApplying'],
-    error: ['pill is-rec', 'update.statusError']
+    idle: ['pill pill-xs', 'update.statusIdle'],
+    checking: ['pill pill-xs is-hw', 'update.statusChecking'],
+    up_to_date: ['pill pill-xs is-live', 'update.statusUpToDate'],
+    available: ['pill pill-xs is-hw', 'update.statusAvailable'],
+    downloading: ['pill pill-xs is-hw', 'update.statusDownloading'],
+    ready_to_apply: ['pill pill-xs is-live', 'update.statusReady'],
+    applying: ['pill pill-xs is-live', 'update.statusApplying'],
+    error: ['pill pill-xs is-rec', 'update.statusError']
   };
   const [pillCls, pillKey] = statusMap[st] || statusMap.idle;
   stPill.className = pillCls;
@@ -2539,7 +2516,7 @@ function renderUpdateState(u) {
 
   cCheck.disabled = st === 'checking' || st === 'downloading' || st === 'applying';
   cCancel.style.display = st === 'downloading' ? 'inline-flex' : 'none';
-  if (u.release_page) {
+  if (u.release_page && hasAlert) {
     relLink.href = u.release_page;
     relLink.style.display = 'inline-flex';
   } else {
@@ -2559,28 +2536,23 @@ function renderUpdateState(u) {
   }
 
   const pct = Math.max(0, Math.min(100, Number(u.progress_pct || 0)));
-  const showProg = st === 'downloading' || st === 'ready_to_apply';
+  const showProg = st === 'downloading';
   bProg.classList.toggle('show', showProg);
   cProg.classList.toggle('show', showProg);
   bBar.style.width = `${pct}%`;
   cBar.style.width = `${pct}%`;
-  bBar.className = 'comp-bar-fill' + (st === 'ready_to_apply' ? ' done' : '');
-  cBar.className = 'comp-bar-fill' + (st === 'ready_to_apply' ? ' done' : '');
+  bBar.className = 'comp-bar-fill';
+  cBar.className = 'comp-bar-fill';
 
+  // Keep card minimal: hide detail box when idle or up_to_date
   const noteLines = [];
   if (st === 'error' && u.message) {
     noteLines.push(localizeUpdateError(u.message));
-  } else if (st === 'unconfigured') {
-    noteLines.push(t('update.errEmptyUrl'));
   } else if (st === 'downloading') {
-    noteLines.push(`${fmtBytes(u.downloaded_bytes)} / ${u.total_bytes > 0 ? fmtBytes(u.total_bytes) : '--'} (${pct.toFixed(1)}%)`);
-  }
-  if (u.latest_version && (st === 'available' || st === 'ready_to_apply' || st === 'up_to_date')) {
-    const header = `v${u.latest_version}` + (u.published_at ? ` · ${String(u.published_at).slice(0, 10)}` : '') + (u.asset_name ? ` · ${u.asset_name}` : '');
-    noteLines.push(header);
-  }
-  if (u.release_notes && u.release_notes.trim()) {
-    noteLines.push(u.release_notes.trim());
+    noteLines.push(`${fmtBytes(u.downloaded_bytes)} / ${u.total_bytes > 0 ? fmtBytes(u.total_bytes) : '--'} (${pct.toFixed(0)}%)`);
+  } else if (st === 'available' || st === 'ready_to_apply') {
+    if (u.latest_version) noteLines.push(`v${u.latest_version}`);
+    if (u.release_notes && u.release_notes.trim()) noteLines.push(u.release_notes.trim());
   }
   if (noteLines.length > 0) {
     detail.textContent = noteLines.join('\n');
@@ -2597,7 +2569,7 @@ function renderUpdateState(u) {
     bTitle.textContent = st === 'ready_to_apply' ? t('update.readyTitle') : t('update.availableTitle');
     bMsg.textContent = st === 'downloading'
       ? `${fmtBytes(u.downloaded_bytes)} / ${u.total_bytes > 0 ? fmtBytes(u.total_bytes) : '--'} (${pct.toFixed(0)}%)`
-      : (u.release_notes || u.asset_name || '').split('\n')[0];
+      : (u.release_notes || '').split('\n')[0];
     bDl.style.display = (st === 'available' && u.download_url) ? 'inline-flex' : 'none';
     bApply.style.display = st === 'ready_to_apply' ? 'inline-flex' : 'none';
     bCancel.style.display = st === 'downloading' ? 'inline-flex' : 'none';
@@ -2609,23 +2581,15 @@ function dismissUpdateBanner() {
   document.getElementById('updateBanner').classList.remove('show');
 }
 
-async function checkForUpdates(saveUrl = false) {
+async function checkForUpdates() {
   updateBannerDismissed = false;
-  const input = document.getElementById('updateUrlInput');
-  const url = input ? input.value.trim() : '';
-  const body = saveUrl ? JSON.stringify({ url }) : '{}';
   try {
-    const res = await fetch('/api/update/check', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body
-    });
+    const res = await fetch('/api/update/check', { method: 'POST' });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       renderUpdateState(data);
       if (data.status === 'available') toast(t('update.toastAvailable', { ver: data.latest_version || '' }));
       else if (data.status === 'up_to_date') toast(t('update.toastUpToDate', { ver: data.current_version || '' }));
-      else if (data.status === 'unconfigured') toast(t('update.errEmptyUrl'));
       else if (data.status === 'error') toast(localizeUpdateError(data.message));
     } else {
       toast(localizeUpdateError(data.error));
@@ -2687,7 +2651,6 @@ async function saveSettings() {
     host_msg_sound: hostMsgSoundEnabled,
     weak_network_mode: weakNetworkMode,
     auto_check_update: document.getElementById('chkAutoCheckUpdate').checked,
-    update_url: document.getElementById('updateUrlInput').value.trim(),
     compression: {
       backend: selectedBackend,
       codec: selectedCodec,

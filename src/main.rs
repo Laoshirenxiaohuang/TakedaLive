@@ -84,11 +84,6 @@ struct AppState {
 }
 
 #[derive(Deserialize)]
-struct CheckUpdateReq {
-    url: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct SetAlwaysOnTopReq {
     always_on_top: Option<bool>,
 }
@@ -155,7 +150,6 @@ struct UpdateSettingsReq {
     host_msg_sound: Option<bool>,
     weak_network_mode: Option<bool>,
     auto_check_update: Option<bool>,
-    update_url: Option<String>,
     ui_lang: Option<String>,
     compression: Option<CompressionSettings>,
 }
@@ -340,18 +334,15 @@ async fn run_backend(
     // Background Picarto live status poller, tray tooltip & auto-record supervisor
     spawn_picarto_poller(state.clone());
 
-    // One-shot startup auto-update check (only if configured)
+    // One-shot startup auto-update check against fixed official repo
     {
         let st_upd = state.clone();
         tokio::spawn(async move {
             sleep(Duration::from_secs(4)).await;
-            let (enabled, url) = {
-                let c = st_upd.config.read().await;
-                (c.auto_check_update, c.update_url.clone())
-            };
-            if enabled && !url.trim().is_empty() {
-                log_info!("Running startup update check against {}", url);
-                let _ = st_upd.updater.check_now(&url).await;
+            let enabled = st_upd.config.read().await.auto_check_update;
+            if enabled {
+                log_info!("Running startup update check against {}", updater::FIXED_UPDATE_REPO);
+                let _ = st_upd.updater.check_now(updater::FIXED_UPDATE_REPO).await;
             }
         });
     }
@@ -1138,9 +1129,6 @@ async fn api_update_settings(
     if let Some(acu) = req.auto_check_update {
         cfg.auto_check_update = acu;
     }
-    if let Some(u) = req.update_url {
-        cfg.update_url = u.trim().to_string();
-    }
     if let Some(lang) = req.ui_lang {
         let norm = if lang.eq_ignore_ascii_case("en") { "en" } else { "zh" };
         cfg.ui_lang = norm.to_string();
@@ -1751,23 +1739,8 @@ async fn api_update_status(State(state): State<Arc<AppState>>) -> impl IntoRespo
     Json(state.updater.get_state().await)
 }
 
-async fn api_update_check(
-    State(state): State<Arc<AppState>>,
-    body: Option<Json<CheckUpdateReq>>,
-) -> Response {
-    let provided = body.and_then(|Json(r)| r.url).map(|s| s.trim().to_string());
-    let target_url = match provided {
-        Some(u) => {
-            let mut cfg = state.config.write().await;
-            cfg.update_url = u.clone();
-            if let Err(e) = cfg.save_to_dir(&state.base_dir) {
-                log_warn!("Failed to persist config.json: {}", e);
-            }
-            u
-        }
-        None => state.config.read().await.update_url.clone(),
-    };
-    let snap = state.updater.check_now(&target_url).await;
+async fn api_update_check(State(state): State<Arc<AppState>>) -> Response {
+    let snap = state.updater.check_now(updater::FIXED_UPDATE_REPO).await;
     Json(snap).into_response()
 }
 

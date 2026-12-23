@@ -10,6 +10,53 @@ use tokio::sync::{broadcast, RwLock};
 use tokio::time::{Duration, Instant};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const FIXED_UPDATE_REPO: &str = "Laoshirenxiaohuang/TakedaLive";
+
+pub fn summarize_release_notes(raw: &str) -> String {
+    let mut lines = Vec::new();
+    for raw_line in raw.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('>') || line.starts_with("```") {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with("### assets")
+            || lower.starts_with("### sha")
+            || lower.starts_with("## sha")
+        {
+            break;
+        }
+        if lower.contains("sha256")
+            || line.starts_with("## TakedaLive")
+            || line.starts_with("### Highlights")
+            || line.starts_with("# ")
+        {
+            continue;
+        }
+        let cleaned = line
+            .trim_start_matches('#')
+            .trim()
+            .trim_start_matches(['-', '*', '•'])
+            .trim()
+            .replace("**", "")
+            .replace('`', "");
+        if cleaned.is_empty() {
+            continue;
+        }
+        // Skip lines containing long hex hashes (64-char SHA-256)
+        if cleaned
+            .split(|c: char| !c.is_ascii_hexdigit())
+            .any(|tok| tok.len() >= 40)
+        {
+            continue;
+        }
+        lines.push(cleaned);
+        if lines.len() >= 3 {
+            break;
+        }
+    }
+    lines.join("\n")
+}
 
 const SHA256_K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -572,7 +619,7 @@ impl UpdateManager {
         let newer = is_newer_version(&parsed.version, APP_VERSION);
         let mut st = self.state.write().await;
         st.latest_version = Some(parsed.version.clone());
-        st.release_notes = parsed.notes;
+        st.release_notes = summarize_release_notes(&parsed.notes);
         st.published_at = parsed.published_at;
         st.download_url = parsed.download_url;
         st.release_page = parsed.release_page;
@@ -1024,5 +1071,26 @@ mod tests {
             parsed.expected_sha256.as_deref(),
             Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         );
+    }
+
+    #[test]
+    fn summarize_release_notes_strips_sha_and_boilerplate() {
+        let raw = r#"
+## TakedaLive v1.2.0
+
+### Highlights
+- **Fix**: Android language-switch crash resolved
+- **UI**: Compact offline card and clean icon buttons
+
+### Assets & SHA-256
+- `TKLive-v1.2.0-win64.zip` — `5A105154D0ECB503096E68AF468C073B761C7FB076849FED186F1B47B8DBA524`
+> First-time Windows users: extract zip
+"#;
+        let out = summarize_release_notes(raw);
+        assert!(out.contains("Android language-switch crash resolved"));
+        assert!(out.contains("Compact offline card"));
+        assert!(!out.contains("5A105154D0ECB503096E68"));
+        assert!(!out.contains("First-time"));
+        assert!(!out.contains("**"));
     }
 }

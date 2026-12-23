@@ -48,7 +48,7 @@
                 app:tint="@color/text_secondary" />
         </LinearLayout>
 
-        <!-- Card 1: Version & Auto-Update Hero Card (mirroring PC .hw-hero + Update Card) -->
+        <!-- Card 1: Minimal Version & Update Card (fixed official repo) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -64,8 +64,8 @@
                 android:orientation="horizontal">
 
                 <FrameLayout
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/bg_brand_icon"
                     android:padding="1.5dp">
 
@@ -84,88 +84,56 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
 
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/update_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/update_title"
-                            android:textColor="@color/text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvUpdateVersion"
                             android:layout_width="wrap_content"
                             android:layout_height="20dp"
-                            android:layout_marginStart="6dp"
                             android:background="@drawable/bg_pill_neutral"
                             android:fontFamily="monospace"
                             android:gravity="center"
                             android:paddingStart="7dp"
                             android:paddingEnd="7dp"
-                            android:text="v1.1.0"
+                            android:text="v1.1.1"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvUpdateStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="20dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_pill_neutral"
+                            android:gravity="center"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/update_status_idle"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/update_subtitle"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11.5sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvUpdateStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="22dp"
-                    android:background="@drawable/bg_pill_neutral"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="@string/update_status_idle"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <EditText
-                    android:id="@+id/etUpdateUrl"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_input_sm"
-                    android:fontFamily="monospace"
-                    android:hint="@string/update_url_hint"
-                    android:importantForAutofill="no"
-                    android:inputType="textUri"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_muted"
-                    android:textSize="12sp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnCheckUpdate"
                     style="@style/Widget.Material3.Button"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_height="34dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:minWidth="0dp"
@@ -179,7 +147,7 @@
                 android:id="@+id/updateActionsRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone">
@@ -232,7 +200,7 @@
                 android:layout_marginTop="8dp"
                 android:background="@drawable/bg_input_sm"
                 android:lineSpacingExtra="2dp"
-                android:maxLines="6"
+                android:maxLines="4"
                 android:padding="9dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="11.5sp"
@@ -252,27 +220,14 @@
                 android:orientation="horizontal"
                 android:paddingTop="4dp">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/update_auto_check"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/update_auto_check_desc"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
+                    android:text="@string/update_auto_check"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/swAutoCheckUpdate"

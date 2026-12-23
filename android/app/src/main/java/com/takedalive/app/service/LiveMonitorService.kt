@@ -244,17 +244,23 @@ class LiveMonitorService : Service() {
         }
 
         fun start(context: Context) {
-            val intent = Intent(context, LiveMonitorService::class.java).apply { action = ACTION_START }
-            ContextCompat.startForegroundService(context, intent)
+            runCatching {
+                val intent = Intent(context, LiveMonitorService::class.java).apply { action = ACTION_START }
+                ContextCompat.startForegroundService(context, intent)
+            }
         }
 
         fun checkNow(context: Context) {
-            val intent = Intent(context, LiveMonitorService::class.java).apply { action = ACTION_CHECK_NOW }
-            ContextCompat.startForegroundService(context, intent)
+            runCatching {
+                val intent = Intent(context, LiveMonitorService::class.java).apply { action = ACTION_CHECK_NOW }
+                ContextCompat.startForegroundService(context, intent)
+            }
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, LiveMonitorService::class.java))
+            runCatching {
+                context.stopService(Intent(context, LiveMonitorService::class.java))
+            }
         }
     }
 }

@@ -23,23 +23,25 @@ import com.takedalive.app.net.UpdateUiState
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-class SettingsBottomSheet(
-    private val prefs: AppPrefs,
-    private val onChannelChanged: (String) -> Unit,
-    private val onRoomChanged: (String) -> Unit,
-    private val onAutoSaveChanged: (Boolean) -> Unit,
-    private val onHostSoundChanged: (Boolean) -> Unit,
-    private val onTestHostSound: () -> Unit,
-    private val onWeakNetChanged: (Boolean) -> Unit,
-    private val onMonitorChanged: (Boolean) -> Unit,
-    private val onNotifyChanged: (Boolean) -> Unit,
-    private val onTestAlert: () -> Unit,
-    private val onThemeChanged: (String) -> Unit,
-    private val onLangChanged: (String) -> Unit,
-    private val onCheckUpdate: (String) -> Unit,
-    private val onDownloadOrInstallUpdate: () -> Unit,
-    private val onCancelUpdate: () -> Unit
-) : BottomSheetDialogFragment() {
+interface SettingsHost {
+    val appPrefs: AppPrefs
+    fun onChannelChanged(channel: String)
+    fun onRoomChanged(room: String)
+    fun onAutoSaveChanged(enabled: Boolean)
+    fun onHostSoundChanged(enabled: Boolean)
+    fun onTestHostSound()
+    fun onWeakNetChanged(enabled: Boolean)
+    fun onMonitorChanged(enabled: Boolean)
+    fun onNotifyChanged(enabled: Boolean)
+    fun onTestAlert()
+    fun onThemeChanged(mode: String)
+    fun onLangChanged(lang: String)
+    fun onCheckUpdate()
+    fun onDownloadOrInstallUpdate()
+    fun onCancelUpdate()
+}
+
+class SettingsBottomSheet : BottomSheetDialogFragment() {
 
     private lateinit var tvUpdateStatus: TextView
     private lateinit var btnCheckUpdate: MaterialButton
@@ -56,6 +58,13 @@ class SettingsBottomSheet(
     ): View = inflater.inflate(R.layout.sheet_settings, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val host = activity as? SettingsHost
+        if (host == null) {
+            dismissAllowingStateLoss()
+            return
+        }
+        val prefs = host.appPrefs
+
         view.findViewById<ImageButton>(R.id.btnCloseSettings).setOnClickListener { dismiss() }
 
         view.findViewById<TextView>(R.id.tvUpdateVersion).text = "v${BuildConfig.VERSION_NAME}"
@@ -67,19 +76,13 @@ class SettingsBottomSheet(
         pbUpdate = view.findViewById(R.id.pbUpdateSettings)
         tvUpdateNotes = view.findViewById(R.id.tvUpdateNotes)
 
-        val etUpdateUrl = view.findViewById<EditText>(R.id.etUpdateUrl)
         val swAutoCheckUpdate = view.findViewById<MaterialSwitch>(R.id.swAutoCheckUpdate)
-        etUpdateUrl.setText(prefs.updateUrl)
         swAutoCheckUpdate.isChecked = prefs.autoCheckUpdate
         swAutoCheckUpdate.setOnCheckedChangeListener { _, checked -> prefs.autoCheckUpdate = checked }
 
-        btnCheckUpdate.setOnClickListener {
-            val url = etUpdateUrl.text.toString().trim()
-            prefs.updateUrl = url
-            onCheckUpdate(url)
-        }
-        btnActionUpdate.setOnClickListener { onDownloadOrInstallUpdate() }
-        btnCancelUpdate.setOnClickListener { onCancelUpdate() }
+        btnCheckUpdate.setOnClickListener { host.onCheckUpdate() }
+        btnActionUpdate.setOnClickListener { host.onDownloadOrInstallUpdate() }
+        btnCancelUpdate.setOnClickListener { host.onCancelUpdate() }
 
         viewLifecycleOwner.lifecycleScope.launch {
             AppUpdater.state.collect { st -> renderUpdateState(st) }
@@ -93,14 +96,14 @@ class SettingsBottomSheet(
         view.findViewById<MaterialButton>(R.id.btnApplyChannel).setOnClickListener {
             val ch = etChannel.text.toString().trim()
             if (ch.isNotEmpty()) {
-                onChannelChanged(ch)
+                host.onChannelChanged(ch)
                 Toast.makeText(requireContext(), getString(R.string.toast_channel_switched, ch), Toast.LENGTH_SHORT).show()
             }
         }
         view.findViewById<MaterialButton>(R.id.btnApplyRoom).setOnClickListener {
             val r = etRoom.text.toString().trim()
             if (r.isNotEmpty()) {
-                onRoomChanged(r)
+                host.onRoomChanged(r)
                 Toast.makeText(requireContext(), getString(R.string.toast_room_switched, r), Toast.LENGTH_SHORT).show()
             }
         }
@@ -116,15 +119,15 @@ class SettingsBottomSheet(
         swBg.isChecked = prefs.backgroundMonitor
         swNotify.isChecked = prefs.notifyOnLive
 
-        swAutoSave.setOnCheckedChangeListener { _, checked -> onAutoSaveChanged(checked) }
-        swHostSound.setOnCheckedChangeListener { _, checked -> onHostSoundChanged(checked) }
-        swWeakNet.setOnCheckedChangeListener { _, checked -> onWeakNetChanged(checked) }
-        swBg.setOnCheckedChangeListener { _, checked -> onMonitorChanged(checked) }
-        swNotify.setOnCheckedChangeListener { _, checked -> onNotifyChanged(checked) }
+        swAutoSave.setOnCheckedChangeListener { _, checked -> host.onAutoSaveChanged(checked) }
+        swHostSound.setOnCheckedChangeListener { _, checked -> host.onHostSoundChanged(checked) }
+        swWeakNet.setOnCheckedChangeListener { _, checked -> host.onWeakNetChanged(checked) }
+        swBg.setOnCheckedChangeListener { _, checked -> host.onMonitorChanged(checked) }
+        swNotify.setOnCheckedChangeListener { _, checked -> host.onNotifyChanged(checked) }
 
-        view.findViewById<MaterialButton>(R.id.btnTestHostSound).setOnClickListener { onTestHostSound() }
+        view.findViewById<MaterialButton>(R.id.btnTestHostSound).setOnClickListener { host.onTestHostSound() }
         view.findViewById<MaterialButton>(R.id.btnTestAlert).setOnClickListener {
-            onTestAlert()
+            host.onTestAlert()
             Toast.makeText(requireContext(), R.string.toast_alert_sent, Toast.LENGTH_SHORT).show()
         }
 
@@ -147,13 +150,13 @@ class SettingsBottomSheet(
         btnThemeLight.setOnClickListener {
             if (prefs.themeMode != "light") {
                 applySeg(btnThemeLight, btnThemeDark)
-                onThemeChanged("light")
+                host.onThemeChanged("light")
             }
         }
         btnThemeDark.setOnClickListener {
             if (prefs.themeMode != "dark") {
                 applySeg(btnThemeDark, btnThemeLight)
-                onThemeChanged("dark")
+                host.onThemeChanged("dark")
             }
         }
 
@@ -162,14 +165,14 @@ class SettingsBottomSheet(
 
         btnLangZh.setOnClickListener {
             if (prefs.uiLang != "zh") {
-                applySeg(btnLangZh, btnLangEn)
-                onLangChanged("zh")
+                dismissAllowingStateLoss()
+                host.onLangChanged("zh")
             }
         }
         btnLangEn.setOnClickListener {
             if (prefs.uiLang != "en") {
-                applySeg(btnLangEn, btnLangZh)
-                onLangChanged("en")
+                dismissAllowingStateLoss()
+                host.onLangChanged("en")
             }
         }
     }
@@ -207,11 +210,6 @@ class SettingsBottomSheet(
                 tvUpdateStatus.setTextColor(liveInk)
                 tvUpdateStatus.text = getString(R.string.update_status_ready)
             }
-            "unconfigured" -> {
-                tvUpdateStatus.setBackgroundResource(R.drawable.bg_pill_neutral)
-                tvUpdateStatus.setTextColor(secInk)
-                tvUpdateStatus.text = getString(R.string.update_status_unconfigured)
-            }
             "error" -> {
                 tvUpdateStatus.setBackgroundResource(R.drawable.bg_pill_neutral)
                 tvUpdateStatus.setTextColor(dangerInk)
@@ -233,28 +231,23 @@ class SettingsBottomSheet(
         btnActionUpdate.text = if (showInst) getString(R.string.update_install) else getString(R.string.update_download)
         btnCancelUpdate.visibility = if (showCancel) View.VISIBLE else View.GONE
 
-        val showProg = u.status == "downloading" || u.status == "ready_to_install"
+        val showProg = u.status == "downloading"
         pbUpdate.visibility = if (showProg) View.VISIBLE else View.GONE
         pbUpdate.progress = u.progressPct
 
+        // Keep minimal: hide notes when idle or up_to_date
         val lines = mutableListOf<String>()
-        if (u.status == "error" && u.message.isNotBlank()) {
-            lines.add(localizeUpdateErr(u.message))
-        } else if (u.status == "unconfigured") {
-            lines.add(getString(R.string.update_err_empty))
-        } else if (u.status == "downloading") {
-            val totalStr = if (u.totalBytes > 0L) fmtBytes(u.totalBytes) else "--"
-            lines.add("${fmtBytes(u.downloadedBytes)} / $totalStr (${u.progressPct}%)")
-        }
-        if (!u.latestVersion.isNullOrBlank() && u.status in listOf("available", "ready_to_install", "up_to_date")) {
-            val header = buildString {
-                append("v${u.latestVersion}")
-                if (!u.publishedAt.isNullOrBlank()) append(" · ${u.publishedAt.take(10)}")
-                if (!u.assetName.isNullOrBlank()) append(" · ${u.assetName}")
+        when (u.status) {
+            "error" -> if (u.message.isNotBlank()) lines.add(localizeUpdateErr(u.message))
+            "downloading" -> {
+                val totalStr = if (u.totalBytes > 0L) fmtBytes(u.totalBytes) else "--"
+                lines.add("${fmtBytes(u.downloadedBytes)} / $totalStr (${u.progressPct}%)")
             }
-            lines.add(header)
+            "available", "ready_to_install" -> {
+                if (!u.latestVersion.isNullOrBlank()) lines.add("v${u.latestVersion}")
+                if (u.releaseNotes.isNotBlank()) lines.add(u.releaseNotes.trim())
+            }
         }
-        if (u.releaseNotes.isNotBlank()) lines.add(u.releaseNotes.trim())
 
         if (lines.isNotEmpty()) {
             tvUpdateNotes.text = lines.joinToString("\n")
@@ -265,8 +258,6 @@ class SettingsBottomSheet(
     }
 
     private fun localizeUpdateErr(raw: String): String = when {
-        raw.contains("UPDATE_URL_EMPTY") -> getString(R.string.update_err_empty)
-        raw.contains("INVALID_UPDATE_URL") -> getString(R.string.update_err_invalid)
         raw.contains("UPDATE_NO_ASSET") -> getString(R.string.update_err_no_asset)
         raw.contains("UPDATE_SHA256_MISMATCH") -> getString(R.string.update_err_sha256)
         raw.contains("UPDATE_INVALID_APK") -> getString(R.string.update_err_invalid_apk)

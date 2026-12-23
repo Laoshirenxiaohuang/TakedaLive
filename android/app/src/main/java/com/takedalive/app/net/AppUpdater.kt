@@ -32,7 +32,7 @@ data class ParsedAndroidUpdate(
 )
 
 data class UpdateUiState(
-    val currentVersion: String = "1.1.0",
+    val currentVersion: String = "1.1.1",
     val status: String = "idle",
     val latestVersion: String? = null,
     val releaseNotes: String = "",
@@ -55,12 +55,38 @@ enum class InstallResult {
 }
 
 object AppUpdater {
+    const val FIXED_UPDATE_REPO = "Laoshirenxiaohuang/TakedaLive"
+
     private val _state = MutableStateFlow(UpdateUiState())
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
     private val cancelFlag = AtomicBoolean(false)
     @Volatile
     var pendingInstallFile: File? = null
+
+    fun summarizeReleaseNotes(raw: String): String {
+        val out = mutableListOf<String>()
+        for (rawLine in raw.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith(">") || line.startsWith("```")) continue
+            val lower = line.lowercase(Locale.US)
+            if (lower.startsWith("### assets") || lower.startsWith("### sha") || lower.startsWith("## sha")) break
+            if (lower.contains("sha256") || line.startsWith("## TakedaLive") || line.startsWith("### Highlights") || line.startsWith("# ")) {
+                continue
+            }
+            val cleaned = line
+                .trimStart('#').trim()
+                .trimStart('-', '*', '•').trim()
+                .replace("**", "")
+                .replace("`", "")
+            if (cleaned.isEmpty()) continue
+            val hasLongHex = cleaned.split(Regex("[^0-9A-Fa-f]+")).any { it.length >= 40 }
+            if (hasLongHex) continue
+            out.add(cleaned)
+            if (out.size >= 3) break
+        }
+        return out.joinToString("\n")
+    }
 
     fun normalizeUpdateUrl(raw: String): Pair<String, Boolean> {
         val trimmed = raw.trim().trimEnd('/')
@@ -252,32 +278,10 @@ object AppUpdater {
     }
 
     suspend fun checkNow(
-        rawUrl: String,
         currentVersion: String,
         currentVersionCode: Int
     ): UpdateUiState = withContext(Dispatchers.IO) {
-        val trimmed = rawUrl.trim()
-        if (trimmed.isEmpty()) {
-            val st = UpdateUiState(
-                currentVersion = currentVersion,
-                status = "unconfigured",
-                message = "UPDATE_URL_EMPTY"
-            )
-            _state.value = st
-            return@withContext st
-        }
-
-        val (normUrl, isGitHub) = try {
-            normalizeUpdateUrl(trimmed)
-        } catch (e: Exception) {
-            val st = UpdateUiState(
-                currentVersion = currentVersion,
-                status = "error",
-                message = e.message ?: "INVALID_UPDATE_URL"
-            )
-            _state.value = st
-            return@withContext st
-        }
+        val (normUrl, isGitHub) = normalizeUpdateUrl(FIXED_UPDATE_REPO)
 
         _state.value = UpdateUiState(
             currentVersion = currentVersion,
@@ -314,7 +318,7 @@ object AppUpdater {
             currentVersion = currentVersion,
             status = if (newer) "available" else "up_to_date",
             latestVersion = parsed.version,
-            releaseNotes = parsed.notes,
+            releaseNotes = summarizeReleaseNotes(parsed.notes),
             publishedAt = parsed.publishedAt,
             downloadUrl = parsed.downloadUrl,
             releasePage = parsed.releasePage,
