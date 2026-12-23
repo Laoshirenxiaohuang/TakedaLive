@@ -6,8 +6,7 @@ Picarto livestream player, lossless MPEG-TS recorder, GPU/CPU high-quality MP4 c
 
 Grab the latest binaries from [Releases](https://github.com/Laoshirenxiaohuang/TakedaLive/releases/latest):
 
-- **Windows Full Portable (`TKLive-v1.1.0-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, `update_url.txt`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue).
-- **Windows Updater Binary (`TakedaLive.exe`)**: Lightweight 2.51 MB executable automatically selected by the in-app auto-updater for fast upgrades.
+- **Windows Full Portable (`TKLive-v1.1.0-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, `update_url.txt`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue). Also automatically detected and extracted by the in-app auto-updater.
 - **Android (`TakedaLive-Android.apk`)**: Native Kotlin + Material 3 + Media3 ExoPlayer app (minSdk 26 / Android 8.0+, targetSdk 34). Scoped to live watching, FC2 anonymous chat & log saving, lossless PNG snapshots, live-start push alerts, PiP, and landscape fullscreen.
 
 ## Features
