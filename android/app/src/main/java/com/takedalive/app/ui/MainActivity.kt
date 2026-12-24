@@ -60,6 +60,7 @@ import com.takedalive.app.data.AppPrefs
 import com.takedalive.app.databinding.ActivityMainBinding
 import com.takedalive.app.net.AppUpdater
 import com.takedalive.app.net.ChatMessage
+import com.takedalive.app.net.ChatTranslator
 import com.takedalive.app.net.Fc2ChatClient
 import com.takedalive.app.net.Fc2ChatState
 import com.takedalive.app.net.HttpClients
@@ -67,7 +68,6 @@ import com.takedalive.app.net.InstallResult
 import com.takedalive.app.net.PicartoApi
 import com.takedalive.app.net.PicartoStatus
 import com.takedalive.app.net.UpdateUiState
-import com.takedalive.app.net.ZhipuTranslator
 import com.takedalive.app.service.LiveMonitorRepository
 import com.takedalive.app.service.LiveMonitorService
 import com.takedalive.app.storage.ChatLogStore
@@ -832,17 +832,21 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         if (cur is MsgTranslation.Loading) return
         chatAdapter.setTranslationState(msg.id, MsgTranslation.Loading)
         val lang = prefs.uiLang
-        val key = prefs.zhipuApiKey
+        val apiUrl = prefs.translateApiUrl
+        val model = prefs.translateModel
+        val key = prefs.translateApiKey
         lifecycleScope.launch {
-            val res = ZhipuTranslator.translate(key, msg.text, lang)
+            val res = ChatTranslator.translate(apiUrl, model, key, msg.text, lang)
             res.onSuccess { tr ->
                 chatAdapter.setTranslationState(msg.id, MsgTranslation.Done(tr))
             }.onFailure { err ->
                 val raw = err.message.orEmpty()
                 val text = when {
-                    raw.contains("ZHIPU_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
-                    raw.contains("ZHIPU_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
-                    raw.contains("ZHIPU_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+                    raw.contains("TRANSLATE_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
+                    raw.contains("TRANSLATE_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
+                    raw.contains("TRANSLATE_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+                    raw.contains("TRANSLATE_ENDPOINT_NOT_FOUND") -> getString(R.string.chat_tr_not_found)
+                    raw.contains("TRANSLATE_INVALID_URL") -> getString(R.string.chat_tr_bad_url)
                     else -> getString(R.string.chat_tr_failed, raw)
                 }
                 chatAdapter.setTranslationState(msg.id, MsgTranslation.Error(text))

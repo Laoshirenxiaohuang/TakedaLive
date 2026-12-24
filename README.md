@@ -6,7 +6,7 @@ Picarto livestream player, lossless MPEG-TS recorder, GPU/CPU high-quality MP4 c
 
 Grab the latest binaries from [Releases](https://github.com/Laoshirenxiaohuang/TakedaLive/releases/latest):
 
-- **Windows Full Portable (`TKLive-v1.2.0-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue). Also automatically detected and extracted by the in-app auto-updater.
+- **Windows Full Portable (`TKLive-v1.2.1-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue). Also automatically detected and extracted by the in-app auto-updater.
 - **Android (`TakedaLive-Android.apk`)**: Native Kotlin + Material 3 + Media3 ExoPlayer app (minSdk 26 / Android 8.0+, targetSdk 34). Scoped to live watching, FC2 anonymous chat & log saving, lossless PNG snapshots, live-start push alerts, PiP, and landscape fullscreen.
 
 ## Features
@@ -15,7 +15,7 @@ Grab the latest binaries from [Releases](https://github.com/Laoshirenxiaohuang/T
   - Switchable Picarto live watching (default: `TakedaHiromitu01`) with HLS / MP4 toggle and weak-network smooth buffering + automatic fallback.
   - Player canvas tools: horizontal flip, 90° rotate, zoom & drag-to-pan for artwork inspection.
   - FC2 anonymous chatroom client (default room: `63167738`, fixed `lang: "ja"` composer) with heartbeat ACK timeout, auto-reconnect, two-tone host message chime, and **Host-Only** filter.
-  - **One-Click Chat Translation** via Zhipu **GLM-4.7-Flash** (follows active UI language ZH/EN; bring your own API key in Settings).
+  - **One-Click Chat Translation** via any **OpenAI-compatible API** (Zhipu GLM, OpenAI, DeepSeek, Groq, SiliconFlow, OpenRouter, or local Ollama/LM Studio). Just fill in API URL, model, and key — the built-in artist-livestream prompt automatically translates into Chinese or English based on the active UI language.
   - Daily UTF-8 auto-saved chat logs, TXT/JSON export, and in-app Vault viewer.
   - Lossless HD PNG live snapshots with fullscreen lightbox.
   - Light / Dark themes and bilingual Chinese / English UI.
@@ -64,6 +64,6 @@ Push a `v*` tag to trigger `.github/workflows/release.yml` (builds Windows porta
 
 **TakedaLive** 是面向 Picarto 直播与 FC2 匿名聊天室的双端工具（Windows 纯便携版 + Android 原生版）。
 
-- **Windows 端**：异步秒开启动、单实例防多开、动态 HTTP/SOCKS5 代理刷新、2 MB 日志轮转、弱网缓冲 HLS/MP4 播放、画面镜像/旋转/缩放拖动、无损直录（手停防重开）与 `.part.mp4` 原子压制、高清截图可选同时复制剪贴板、一键置顶（`Alt+T`）、托盘蹲播提醒、FC2 匿名聊天、「只看主播」过滤与智谱 GLM-4.7-Flash 一键翻译。
-- **Android 端**：复刻 PC 版 Studio UI，新增「只看主播」过滤、GLM-4.7-Flash 聊天一键翻译、画面镜像/旋转/缩放、横屏悬浮弹幕、亮度/音量/双击/锁屏手势、网络切换自动重连、前台离线轮询与省电检测间隔。
+- **Windows 端**：异步秒开启动、单实例防多开、动态 HTTP/SOCKS5 代理刷新、2 MB 日志轮转、弱网缓冲 HLS/MP4 播放、画面镜像/旋转/缩放拖动、无损直录（手停防重开）与 `.part.mp4` 原子压制、高清截图可选同时复制剪贴板、一键置顶（`Alt+T`）、托盘蹲播提醒、FC2 匿名聊天、「只看主播」过滤与通用 OpenAI 兼容接口一键翻译（内置直播间提示词，随界面语言自动切换译文语言）。
+- **Android 端**：复刻 PC 版 Studio UI，新增「只看主播」过滤、通用 OpenAI 兼容接口一键翻译（内置提示词，随界面语言切换）、画面镜像/旋转/缩放、横屏悬浮弹幕、亮度/音量/双击/锁屏手势、网络切换自动重连、前台离线轮询与省电检测间隔。
 - **自动构建发布**：支持通过 `.github/workflows/release.yml` 推送 `v*` 标签自动打包双端安装包并发布 GitHub Release。

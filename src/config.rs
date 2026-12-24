@@ -75,7 +75,9 @@ pub struct AppConfig {
     pub weak_network_mode: bool,
     pub auto_check_update: bool,
     pub copy_snapshot_to_clipboard: bool,
-    pub zhipu_api_key: String,
+    pub translate_api_url: String,
+    pub translate_model: String,
+    pub translate_api_key: String,
     pub ui_lang: String,
     pub compression: CompressionSettings,
 }
@@ -95,7 +97,10 @@ struct PersistedConfig {
     weak_network_mode: bool,
     auto_check_update: bool,
     copy_snapshot_to_clipboard: bool,
-    zhipu_api_key: String,
+    translate_api_url: String,
+    translate_model: String,
+    #[serde(alias = "zhipu_api_key")]
+    translate_api_key: String,
     ui_lang: String,
     compression: CompressionSettings,
 }
@@ -115,7 +120,9 @@ impl Default for PersistedConfig {
             weak_network_mode: true,
             auto_check_update: true,
             copy_snapshot_to_clipboard: true,
-            zhipu_api_key: String::new(),
+            translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
+            translate_model: crate::translator::DEFAULT_TRANSLATE_MODEL.to_string(),
+            translate_api_key: String::new(),
             ui_lang: "zh".to_string(),
             compression: CompressionSettings::default(),
         }
@@ -146,7 +153,9 @@ impl Default for AppConfig {
             weak_network_mode: true,
             auto_check_update: true,
             copy_snapshot_to_clipboard: true,
-            zhipu_api_key: String::new(),
+            translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
+            translate_model: crate::translator::DEFAULT_TRANSLATE_MODEL.to_string(),
+            translate_api_key: String::new(),
             ui_lang: "zh".to_string(),
             compression: CompressionSettings::default(),
         }
@@ -183,7 +192,17 @@ impl AppConfig {
                         cfg.weak_network_mode = p.weak_network_mode;
                         cfg.auto_check_update = p.auto_check_update;
                         cfg.copy_snapshot_to_clipboard = p.copy_snapshot_to_clipboard;
-                        cfg.zhipu_api_key = p.zhipu_api_key.trim().to_string();
+                        cfg.translate_api_url = if p.translate_api_url.trim().is_empty() {
+                            crate::translator::DEFAULT_TRANSLATE_URL.to_string()
+                        } else {
+                            p.translate_api_url.trim().to_string()
+                        };
+                        cfg.translate_model = if p.translate_model.trim().is_empty() {
+                            crate::translator::DEFAULT_TRANSLATE_MODEL.to_string()
+                        } else {
+                            p.translate_model.trim().to_string()
+                        };
+                        cfg.translate_api_key = p.translate_api_key.trim().to_string();
                         cfg.ui_lang = if p.ui_lang.eq_ignore_ascii_case("en") {
                             "en".to_string()
                         } else {
@@ -219,7 +238,17 @@ impl AppConfig {
             weak_network_mode: self.weak_network_mode,
             auto_check_update: self.auto_check_update,
             copy_snapshot_to_clipboard: self.copy_snapshot_to_clipboard,
-            zhipu_api_key: self.zhipu_api_key.trim().to_string(),
+            translate_api_url: if self.translate_api_url.trim().is_empty() {
+                crate::translator::DEFAULT_TRANSLATE_URL.to_string()
+            } else {
+                self.translate_api_url.trim().to_string()
+            },
+            translate_model: if self.translate_model.trim().is_empty() {
+                crate::translator::DEFAULT_TRANSLATE_MODEL.to_string()
+            } else {
+                self.translate_model.trim().to_string()
+            },
+            translate_api_key: self.translate_api_key.trim().to_string(),
             ui_lang: if self.ui_lang.eq_ignore_ascii_case("en") {
                 "en".to_string()
             } else {
@@ -271,7 +300,9 @@ mod tests {
         cfg.weak_network_mode = false;
         cfg.auto_check_update = false;
         cfg.copy_snapshot_to_clipboard = false;
-        cfg.zhipu_api_key = "test_key_placeholder.secret".into();
+        cfg.translate_api_url = "https://api.deepseek.com/v1/chat/completions".into();
+        cfg.translate_model = "deepseek-chat".into();
+        cfg.translate_api_key = "test_key_placeholder.secret".into();
         cfg.ui_lang = "en".into();
         cfg.compression.backend = EncodeBackendMode::Cpu;
         cfg.compression.codec = VideoCodec::Hevc;
@@ -291,7 +322,9 @@ mod tests {
         assert!(!loaded.weak_network_mode);
         assert!(!loaded.auto_check_update);
         assert!(!loaded.copy_snapshot_to_clipboard);
-        assert_eq!(loaded.zhipu_api_key, "test_key_placeholder.secret");
+        assert_eq!(loaded.translate_api_url, "https://api.deepseek.com/v1/chat/completions");
+        assert_eq!(loaded.translate_model, "deepseek-chat");
+        assert_eq!(loaded.translate_api_key, "test_key_placeholder.secret");
         assert_eq!(loaded.ui_lang, "en");
         assert_eq!(loaded.compression, cfg.compression);
         assert_eq!(loaded.recordings_dir, dir.join("recordings"));
@@ -314,7 +347,24 @@ mod tests {
         assert!(loaded.weak_network_mode);
         assert!(loaded.auto_check_update);
         assert!(loaded.copy_snapshot_to_clipboard);
-        assert!(loaded.zhipu_api_key.is_empty());
+        assert_eq!(loaded.translate_api_url, crate::translator::DEFAULT_TRANSLATE_URL);
+        assert_eq!(loaded.translate_model, crate::translator::DEFAULT_TRANSLATE_MODEL);
+        assert!(loaded.translate_api_key.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn config_migrates_legacy_zhipu_api_key() {
+        let dir = temp_test_dir("legacy_zhipu");
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"picarto_channel":"TestCh","zhipu_api_key":"legacy_placeholder_key"}"#,
+        )
+        .unwrap();
+        let loaded = AppConfig::load_from_dir(&dir);
+        assert_eq!(loaded.translate_api_key, "legacy_placeholder_key");
+        assert_eq!(loaded.translate_api_url, crate::translator::DEFAULT_TRANSLATE_URL);
+        assert_eq!(loaded.translate_model, crate::translator::DEFAULT_TRANSLATE_MODEL);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

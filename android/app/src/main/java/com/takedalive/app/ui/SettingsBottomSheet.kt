@@ -19,8 +19,8 @@ import com.takedalive.app.BuildConfig
 import com.takedalive.app.R
 import com.takedalive.app.data.AppPrefs
 import com.takedalive.app.net.AppUpdater
+import com.takedalive.app.net.ChatTranslator
 import com.takedalive.app.net.UpdateUiState
-import com.takedalive.app.net.ZhipuTranslator
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -155,28 +155,46 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
         btnPoll30.setOnClickListener { applyPollSeg(30); host.onMonitorIntervalChanged(30) }
         btnPoll60.setOnClickListener { applyPollSeg(60); host.onMonitorIntervalChanged(60) }
 
-        val etZhipuKey = view.findViewById<EditText>(R.id.etZhipuKey)
-        val tvZhipuTestOut = view.findViewById<TextView>(R.id.tvZhipuTestOut)
-        etZhipuKey.setText(prefs.zhipuApiKey)
-        view.findViewById<MaterialButton>(R.id.btnSaveZhipuKey).setOnClickListener {
-            prefs.zhipuApiKey = etZhipuKey.text.toString().trim()
+        val etApiUrl = view.findViewById<EditText>(R.id.etTranslateApiUrl)
+        val etModel = view.findViewById<EditText>(R.id.etTranslateModel)
+        val etApiKey = view.findViewById<EditText>(R.id.etTranslateKey)
+        val tvTestOut = view.findViewById<TextView>(R.id.tvTranslateTestOut)
+        etApiUrl.setText(prefs.translateApiUrl)
+        etModel.setText(prefs.translateModel)
+        etApiKey.setText(prefs.translateApiKey)
+        view.findViewById<MaterialButton>(R.id.btnSaveTranslate).setOnClickListener {
+            val rawUrl = etApiUrl.text.toString().trim()
+            val normUrl = ChatTranslator.normalizeApiUrl(rawUrl).getOrElse {
+                Toast.makeText(requireContext(), R.string.chat_tr_bad_url, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            prefs.translateApiUrl = normUrl
+            prefs.translateModel = etModel.text.toString().trim().ifBlank { ChatTranslator.DEFAULT_MODEL }
+            prefs.translateApiKey = etApiKey.text.toString().trim()
+            etApiUrl.setText(prefs.translateApiUrl)
+            etModel.setText(prefs.translateModel)
+            ChatTranslator.clearCache()
             Toast.makeText(requireContext(), R.string.toast_tr_key_saved, Toast.LENGTH_SHORT).show()
         }
-        view.findViewById<MaterialButton>(R.id.btnTestZhipu).setOnClickListener {
-            val key = etZhipuKey.text.toString().trim().ifBlank { prefs.zhipuApiKey }
-            tvZhipuTestOut.visibility = View.VISIBLE
-            tvZhipuTestOut.text = getString(R.string.chat_translating)
+        view.findViewById<MaterialButton>(R.id.btnTestTranslate).setOnClickListener {
+            val apiUrl = etApiUrl.text.toString().trim().ifBlank { prefs.translateApiUrl }
+            val model = etModel.text.toString().trim().ifBlank { prefs.translateModel }
+            val key = etApiKey.text.toString().trim().ifBlank { prefs.translateApiKey }
+            tvTestOut.visibility = View.VISIBLE
+            tvTestOut.text = getString(R.string.chat_translating)
             viewLifecycleOwner.lifecycleScope.launch {
-                val res = ZhipuTranslator.translate(key, "こんにちは、今日はラクガキ作業です。", prefs.uiLang)
+                val res = ChatTranslator.translate(apiUrl, model, key, "こんにちは、今日はラクガキ作業です。", prefs.uiLang)
                 if (!isAdded) return@launch
                 res.onSuccess { tr ->
-                    tvZhipuTestOut.text = tr
+                    tvTestOut.text = tr
                 }.onFailure { err ->
                     val raw = err.message.orEmpty()
-                    tvZhipuTestOut.text = when {
-                        raw.contains("ZHIPU_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
-                        raw.contains("ZHIPU_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
-                        raw.contains("ZHIPU_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+                    tvTestOut.text = when {
+                        raw.contains("TRANSLATE_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
+                        raw.contains("TRANSLATE_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
+                        raw.contains("TRANSLATE_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+                        raw.contains("TRANSLATE_ENDPOINT_NOT_FOUND") -> getString(R.string.chat_tr_not_found)
+                        raw.contains("TRANSLATE_INVALID_URL") -> getString(R.string.chat_tr_bad_url)
                         else -> getString(R.string.chat_tr_failed, raw)
                     }
                 }

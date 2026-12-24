@@ -2,7 +2,7 @@ package com.takedalive.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.takedalive.app.BuildConfig
+import com.takedalive.app.net.ChatTranslator
 
 class AppPrefs(context: Context) {
     private val prefs: SharedPreferences =
@@ -66,12 +66,30 @@ class AppPrefs(context: Context) {
             prefs.edit().putInt(KEY_MONITOR_INTERVAL_SEC, norm).apply()
         }
 
-    var zhipuApiKey: String
+    var translateApiUrl: String
+        get() = prefs.getString(KEY_TRANSLATE_API_URL, ChatTranslator.DEFAULT_ENDPOINT)
+            .orEmpty().trim().ifBlank { ChatTranslator.DEFAULT_ENDPOINT }
+        set(value) = prefs.edit()
+            .putString(KEY_TRANSLATE_API_URL, value.trim().ifBlank { ChatTranslator.DEFAULT_ENDPOINT })
+            .apply()
+
+    var translateModel: String
+        get() = prefs.getString(KEY_TRANSLATE_MODEL, ChatTranslator.DEFAULT_MODEL)
+            .orEmpty().trim().ifBlank { ChatTranslator.DEFAULT_MODEL }
+        set(value) = prefs.edit()
+            .putString(KEY_TRANSLATE_MODEL, value.trim().ifBlank { ChatTranslator.DEFAULT_MODEL })
+            .apply()
+
+    var translateApiKey: String
         get() {
-            val saved = prefs.getString(KEY_ZHIPU_API_KEY, null)
-            return if (saved != null) saved.trim() else BuildConfig.DEFAULT_ZHIPU_API_KEY
+            val saved = prefs.getString(KEY_TRANSLATE_API_KEY, null)
+            if (saved != null) return saved.trim()
+            return prefs.getString(KEY_LEGACY_ZHIPU_API_KEY, "").orEmpty().trim()
         }
-        set(value) = prefs.edit().putString(KEY_ZHIPU_API_KEY, value.trim()).apply()
+        set(value) = prefs.edit()
+            .putString(KEY_TRANSLATE_API_KEY, value.trim())
+            .remove(KEY_LEGACY_ZHIPU_API_KEY)
+            .apply()
 
     var themeMode: String
         get() = if (prefs.getString(KEY_THEME_MODE, "light") == "dark") "dark" else "light"
@@ -108,7 +126,10 @@ class AppPrefs(context: Context) {
         private const val KEY_LANDSCAPE_DANMAKU = "landscape_danmaku"
         private const val KEY_BACKGROUND_AUDIO = "background_audio"
         private const val KEY_MONITOR_INTERVAL_SEC = "monitor_interval_sec"
-        private const val KEY_ZHIPU_API_KEY = "zhipu_api_key"
+        private const val KEY_TRANSLATE_API_URL = "translate_api_url"
+        private const val KEY_TRANSLATE_MODEL = "translate_model"
+        private const val KEY_TRANSLATE_API_KEY = "translate_api_key"
+        private const val KEY_LEGACY_ZHIPU_API_KEY = "zhipu_api_key"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_UI_LANG = "ui_lang"
         private const val KEY_CHAT_ANON = "chat_anonymous"

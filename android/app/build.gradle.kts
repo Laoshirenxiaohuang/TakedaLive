@@ -20,10 +20,6 @@ val ksAlias = propOrEnv("TAKEDA_KEY_ALIAS")
 val ksKeyPass = propOrEnv("TAKEDA_KEY_PASS")
 val hasReleaseSigning = ksFile.isFile && ksPass.isNotEmpty() && ksAlias.isNotEmpty() && ksKeyPass.isNotEmpty()
 
-val isPublicRelease = (project.findProperty("TAKEDA_PUBLIC_RELEASE")?.toString()?.equals("true", ignoreCase = true) == true)
-val localZhipuKey = if (isPublicRelease) "" else propOrEnv("TAKEDA_LOCAL_ZHIPU_KEY")
-val escapedZhipuKey = localZhipuKey.replace("\\", "\\\\").replace("\"", "\\\"")
-
 android {
     namespace = "com.takedalive.app"
     compileSdk = 34
@@ -32,11 +28,10 @@ android {
         applicationId = "com.takedalive.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.2.1"
 
         resourceConfigurations += listOf("en", "zh")
-        buildConfigField("String", "DEFAULT_ZHIPU_API_KEY", "\"$escapedZhipuKey\"")
     }
 
     signingConfigs {

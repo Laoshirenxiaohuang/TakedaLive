@@ -132,9 +132,11 @@
     <string name="chat_host_only_off">只看主播：已关闭</string>
     <string name="chat_translate">翻译</string>
     <string name="chat_translating">翻译中…</string>
-    <string name="chat_tr_no_key">请先在设置中填写智谱 API Key</string>
+    <string name="chat_tr_no_key">请先在设置中填写翻译 API Key（本地接口可留空）</string>
     <string name="chat_tr_rate_limit">接口当前繁忙或限流，请稍后再试</string>
-    <string name="chat_tr_auth">智谱 API Key 无效或未授权</string>
+    <string name="chat_tr_auth">翻译 API Key 无效或未授权</string>
+    <string name="chat_tr_not_found">接口返回 404，请检查 API URL</string>
+    <string name="chat_tr_bad_url">API 地址无效，请以 http:// 或 https:// 开头</string>
     <string name="chat_tr_failed">翻译失败：%1$s</string>
     <string name="canvas_flip">镜像</string>
     <string name="canvas_rotate">旋转</string>
@@ -153,8 +155,10 @@
     <string name="settings_bg_audio">切到后台继续听音</string>
     <string name="settings_bg_audio_desc">关闭后离开应用将自动暂停拉流以省流量</string>
     <string name="settings_poll_interval">未开播检测间隔</string>
-    <string name="settings_tr_title">聊天一键翻译（智谱 GLM-4.7-Flash）</string>
-    <string name="settings_tr_desc">根据界面语言（中文/英文）自动翻译单条聊天消息</string>
-    <string name="settings_tr_hint">输入智谱 API Key</string>
-    <string name="toast_tr_key_saved">翻译 API Key 已保存</string>
+    <string name="settings_tr_title">聊天一键翻译（兼容 OpenAI 接口）</string>
+    <string name="settings_tr_desc">只需填接口地址、模型与 Key，内置提示词按界面语言自动翻译</string>
+    <string name="settings_tr_url_hint">API 地址（如 https://api.openai.com/v1）</string>
+    <string name="settings_tr_model_hint">模型名（如 glm-4.7-flash）</string>
+    <string name="settings_tr_hint">API Key（本地接口可留空）</string>
+    <string name="toast_tr_key_saved">翻译接口配置已保存</string>
 </resources>

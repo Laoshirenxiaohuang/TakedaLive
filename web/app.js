@@ -168,9 +168,11 @@ function localizeError(raw) {
   if (s.includes('FC2_SEND_TIMEOUT')) return t('err.timeout');
   if (s.includes('FC2_DISCONNECTED')) return t('err.disconnected');
   if (s.includes('FC2_NOT_RUNNING')) return t('err.notRunning');
-  if (s.includes('ZHIPU_API_KEY_EMPTY')) return t('chat.trErrNoKey');
-  if (s.includes('ZHIPU_RATE_LIMIT')) return t('chat.trErrRateLimit');
-  if (s.includes('ZHIPU_AUTH_FAILED')) return t('chat.trErrAuth');
+  if (s.includes('TRANSLATE_API_KEY_EMPTY') || s.includes('ZHIPU_API_KEY_EMPTY')) return t('chat.trErrNoKey');
+  if (s.includes('TRANSLATE_RATE_LIMIT') || s.includes('ZHIPU_RATE_LIMIT')) return t('chat.trErrRateLimit');
+  if (s.includes('TRANSLATE_AUTH_FAILED') || s.includes('ZHIPU_AUTH_FAILED')) return t('chat.trErrAuth');
+  if (s.includes('TRANSLATE_ENDPOINT_NOT_FOUND')) return t('chat.trErrNotFound');
+  if (s.includes('TRANSLATE_INVALID_URL')) return t('chat.trErrBadUrl');
   const m = s.match(/FC2_SEND_REJECTED:(-?\d+)/);
   if (m) {
     if (m[1] === '98') return t('err.rateLimited');
@@ -587,8 +589,12 @@ async function bootstrap() {
     copySnapToClipboard = data.config.copy_snapshot_to_clipboard !== false;
     const chkClip = document.getElementById('chkCopySnapClipboard');
     if (chkClip) chkClip.checked = copySnapToClipboard;
-    const keyInput = document.getElementById('zhipuApiKeyInput');
-    if (keyInput && typeof data.config.zhipu_api_key === 'string') keyInput.value = data.config.zhipu_api_key;
+    const urlInput = document.getElementById('translateApiUrlInput');
+    if (urlInput && typeof data.config.translate_api_url === 'string') urlInput.value = data.config.translate_api_url;
+    const modelInput = document.getElementById('translateModelInput');
+    if (modelInput && typeof data.config.translate_model === 'string') modelInput.value = data.config.translate_model;
+    const keyInput = document.getElementById('translateApiKeyInput');
+    if (keyInput && typeof data.config.translate_api_key === 'string') keyInput.value = data.config.translate_api_key;
     initCanvasInteractions();
     renderHostOnlyUI();
     if (data.app_version) {
@@ -2007,10 +2013,10 @@ async function translateChatRow(m, rowEl) {
   }
 }
 
-/* Zhipu GLM-4.7-Flash Settings Helpers */
-function toggleZhipuKeyVis() {
-  const input = document.getElementById('zhipuApiKeyInput');
-  const btn = document.getElementById('btnToggleZhipuKey');
+/* Universal OpenAI-Compatible Translation Settings Helpers */
+function toggleTranslateKeyVis() {
+  const input = document.getElementById('translateApiKeyInput');
+  const btn = document.getElementById('btnToggleTranslateKey');
   if (!input) return;
   const show = input.type === 'password';
   input.type = show ? 'text' : 'password';
@@ -2020,20 +2026,39 @@ function toggleZhipuKeyVis() {
   }
 }
 
-async function saveZhipuApiKey() {
-  const key = (document.getElementById('zhipuApiKeyInput')?.value || '').trim();
+async function saveTranslateSettings() {
+  const apiUrl = (document.getElementById('translateApiUrlInput')?.value || '').trim();
+  const model = (document.getElementById('translateModelInput')?.value || '').trim();
+  const apiKey = (document.getElementById('translateApiKeyInput')?.value || '').trim();
   const res = await fetch('/api/settings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ zhipu_api_key: key })
+    body: JSON.stringify({
+      translate_api_url: apiUrl,
+      translate_model: model,
+      translate_api_key: apiKey
+    })
   });
-  if (res.ok) toast(t('tr.savedOk'));
+  if (res.ok) {
+    chatTranslateCache.clear();
+    chatTranslateOpen.clear();
+    const saved = await res.json().catch(() => null);
+    if (saved) {
+      const u = document.getElementById('translateApiUrlInput');
+      const m = document.getElementById('translateModelInput');
+      if (u && saved.translate_api_url) u.value = saved.translate_api_url;
+      if (m && saved.translate_model) m.value = saved.translate_model;
+    }
+    toast(t('tr.savedOk'));
+  }
 }
 
-async function testZhipuTranslate() {
-  const out = document.getElementById('zhipuTestResult');
+async function testTranslateSettings() {
+  const out = document.getElementById('translateTestResult');
   const btn = document.getElementById('btnTestTranslate');
-  const key = (document.getElementById('zhipuApiKeyInput')?.value || '').trim();
+  const apiUrl = (document.getElementById('translateApiUrlInput')?.value || '').trim();
+  const model = (document.getElementById('translateModelInput')?.value || '').trim();
+  const apiKey = (document.getElementById('translateApiKeyInput')?.value || '').trim();
   if (btn) btn.disabled = true;
   if (out) {
     out.style.display = 'block';
@@ -2046,7 +2071,9 @@ async function testZhipuTranslate() {
       body: JSON.stringify({
         text: 'こんにちは、今日はラクガキ作業です。',
         target_lang: currentLang,
-        api_key: key || undefined
+        api_url: apiUrl || undefined,
+        model: model || undefined,
+        api_key: apiKey || undefined
       })
     });
     const data = await res.json().catch(() => ({}));

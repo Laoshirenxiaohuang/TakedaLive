@@ -108,7 +108,7 @@
                             android:gravity="center"
                             android:paddingStart="7dp"
                             android:paddingEnd="7dp"
-                            android:text="v1.2.0"
+                            android:text="v1.2.1"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -724,7 +724,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Card 3.5: AI Chat Translation (Zhipu GLM-4.7-Flash) -->
+        <!-- Card 3.5: AI Chat Translation (Universal OpenAI-Compatible API) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -749,15 +749,47 @@
                 android:textColor="@color/text_muted"
                 android:textSize="11.5sp" />
 
+            <EditText
+                android:id="@+id/etTranslateApiUrl"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input_sm"
+                android:fontFamily="monospace"
+                android:hint="@string/settings_tr_url_hint"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:paddingStart="11dp"
+                android:paddingEnd="11dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etTranslateModel"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input_sm"
+                android:fontFamily="monospace"
+                android:hint="@string/settings_tr_model_hint"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:paddingStart="11dp"
+                android:paddingEnd="11dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12.5sp" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <EditText
-                    android:id="@+id/etZhipuKey"
+                    android:id="@+id/etTranslateKey"
                     android:layout_width="0dp"
                     android:layout_height="38dp"
                     android:layout_weight="1"
@@ -773,7 +805,7 @@
                     android:textSize="12.5sp" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSaveZhipuKey"
+                    android:id="@+id/btnSaveTranslate"
                     style="@style/Widget.Material3.Button"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
@@ -787,7 +819,7 @@
                     android:textSize="12sp" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnTestZhipu"
+                    android:id="@+id/btnTestTranslate"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
@@ -802,7 +834,7 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/tvZhipuTestOut"
+                android:id="@+id/tvTranslateTestOut"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"

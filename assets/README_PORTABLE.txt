@@ -1,4 +1,4 @@
-TakedaLive v1.2.0 (Windows Portable / 绿色便携版)
+TakedaLive v1.2.1 (Windows Portable / 绿色便携版)
 ================================================================
 
 [中文说明]
@@ -13,7 +13,7 @@ TakedaLive v1.2.0 (Windows Portable / 绿色便携版)
      压制先写入 .part.mp4，完成后原子重命名；支持串行队列与随时取消。
    - 高清无损 PNG 截图（Alt+S），可选「同时复制到剪贴板」。
    - FC2 匿名聊天室：固定日文 lang=ja 发送、主播发言提示音、「只看主播」过滤、每日自动存档与 TXT/JSON 导出。
-   - 聊天一键翻译（智谱 GLM-4.7-Flash）：在「设置」中填入自己的 API Key，即可按当前界面语言一键翻译单条消息。
+   - 聊天一键翻译（兼容 OpenAI 接口）：只需在「设置」中填入 API 地址、模型与 Key（本地接口可留空），软件内置画师直播间提示词并自动按界面语言（中文/英文）翻译单条消息。
    - 托盘后台蹲播、开播弹窗、窗口置顶（Alt+T）、动态 HTTP/SOCKS5 系统代理自动刷新。
    - 官方自动更新（固定源：Laoshirenxiaohuang/TakedaLive），SHA-256 校验后原地升级并保留个人数据。
 
@@ -32,7 +32,7 @@ TakedaLive v1.2.0 (Windows Portable / 绿色便携版)
    - Lossless MPEG-TS recording and GPU/CPU visually lossless MP4 compression (atomic .part.mp4 rename, serial queue & cancel).
    - Lossless PNG snapshots (Alt+S) with optional clipboard copy.
    - FC2 anonymous chatroom (fixed lang=ja, host message chime, Host-Only filter, daily auto-log & TXT/JSON export).
-   - One-click chat translation powered by Zhipu GLM-4.7-Flash (configure your own API Key in Settings).
+   - One-click chat translation (OpenAI-compatible API): enter your endpoint URL, model & key (optional for local URLs) — built-in livestream prompt follows the active UI language (ZH/EN).
    - System tray monitoring, live-start desktop alerts, always-on-top (Alt+T), dynamic HTTP/SOCKS5 proxy auto-refresh.
    - Locked official auto-update (Laoshirenxiaohuang/TakedaLive) with SHA-256 verification.
 

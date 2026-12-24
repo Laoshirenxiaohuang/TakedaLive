@@ -94,6 +94,8 @@ struct AppState {
 struct TranslateChatReq {
     text: String,
     target_lang: Option<String>,
+    api_url: Option<String>,
+    model: Option<String>,
     api_key: Option<String>,
 }
 
@@ -165,6 +167,9 @@ struct UpdateSettingsReq {
     weak_network_mode: Option<bool>,
     auto_check_update: Option<bool>,
     copy_snapshot_to_clipboard: Option<bool>,
+    translate_api_url: Option<String>,
+    translate_model: Option<String>,
+    translate_api_key: Option<String>,
     zhipu_api_key: Option<String>,
     ui_lang: Option<String>,
     compression: Option<CompressionSettings>,
@@ -1228,8 +1233,22 @@ async fn api_update_settings(
     if let Some(csc) = req.copy_snapshot_to_clipboard {
         cfg.copy_snapshot_to_clipboard = csc;
     }
-    if let Some(key) = req.zhipu_api_key {
-        cfg.zhipu_api_key = key.trim().to_string();
+    if let Some(url) = req.translate_api_url {
+        cfg.translate_api_url = if url.trim().is_empty() {
+            translator::DEFAULT_TRANSLATE_URL.to_string()
+        } else {
+            url.trim().to_string()
+        };
+    }
+    if let Some(model) = req.translate_model {
+        cfg.translate_model = if model.trim().is_empty() {
+            translator::DEFAULT_TRANSLATE_MODEL.to_string()
+        } else {
+            model.trim().to_string()
+        };
+    }
+    if let Some(key) = req.translate_api_key.or(req.zhipu_api_key) {
+        cfg.translate_api_key = key.trim().to_string();
     }
     if let Some(lang) = req.ui_lang {
         let norm = if lang.eq_ignore_ascii_case("en") { "en" } else { "zh" };
@@ -1921,10 +1940,25 @@ async fn api_chat_translate(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TranslateChatReq>,
 ) -> Response {
-    let (cfg_key, cfg_lang) = {
+    let (cfg_url, cfg_model, cfg_key, cfg_lang) = {
         let cfg = state.config.read().await;
-        (cfg.zhipu_api_key.clone(), cfg.ui_lang.clone())
+        (
+            cfg.translate_api_url.clone(),
+            cfg.translate_model.clone(),
+            cfg.translate_api_key.clone(),
+            cfg.ui_lang.clone(),
+        )
     };
+    let api_url = req
+        .api_url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_url);
+    let model = req
+        .model
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_model);
     let api_key = req
         .api_key
         .map(|s| s.trim().to_string())
@@ -1935,23 +1969,29 @@ async fn api_chat_translate(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or(cfg_lang);
-    match state.translator.translate(&api_key, &req.text, &target_lang).await {
-        Ok((translated, cached)) => Json(serde_json::json!({
+    match state
+        .translator
+        .translate(&api_url, &model, &api_key, &req.text, &target_lang)
+        .await
+    {
+        Ok((translated, cached, used_model)) => Json(serde_json::json!({
             "ok": true,
             "translated": translated,
             "cached": cached,
-            "model": translator::ZHIPU_MODEL,
+            "model": used_model,
             "target_lang": target_lang
         }))
         .into_response(),
         Err(e) => {
             let code = e.to_string();
-            let status = if code == "ZHIPU_API_KEY_EMPTY" {
+            let status = if code == "TRANSLATE_API_KEY_EMPTY" || code == "TRANSLATE_INVALID_URL" || code == "TRANSLATE_EMPTY" {
                 StatusCode::BAD_REQUEST
-            } else if code == "ZHIPU_RATE_LIMIT" {
+            } else if code == "TRANSLATE_RATE_LIMIT" {
                 StatusCode::TOO_MANY_REQUESTS
-            } else if code == "ZHIPU_AUTH_FAILED" {
+            } else if code == "TRANSLATE_AUTH_FAILED" {
                 StatusCode::UNAUTHORIZED
+            } else if code == "TRANSLATE_ENDPOINT_NOT_FOUND" {
+                StatusCode::NOT_FOUND
             } else {
                 StatusCode::BAD_GATEWAY
             };

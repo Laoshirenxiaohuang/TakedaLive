@@ -132,9 +132,11 @@
     <string name="chat_host_only_off">Host-only filter: OFF</string>
     <string name="chat_translate">Translate</string>
     <string name="chat_translating">Translating…</string>
-    <string name="chat_tr_no_key">Set Zhipu API key in Settings</string>
+    <string name="chat_tr_no_key">Set API key in Settings (optional for local URLs)</string>
     <string name="chat_tr_rate_limit">API busy / rate-limited, retry shortly</string>
-    <string name="chat_tr_auth">Invalid Zhipu API key</string>
+    <string name="chat_tr_auth">Invalid translation API key</string>
+    <string name="chat_tr_not_found">Endpoint returned 404 — check API URL</string>
+    <string name="chat_tr_bad_url">Invalid API URL (use http:// or https://)</string>
     <string name="chat_tr_failed">Translation failed: %1$s</string>
     <string name="canvas_flip">Flip</string>
     <string name="canvas_rotate">Rotate</string>
@@ -153,8 +155,10 @@
     <string name="settings_bg_audio">Continue audio in background</string>
     <string name="settings_bg_audio_desc">Disable to auto-pause stream when leaving the app</string>
     <string name="settings_poll_interval">Offline check interval</string>
-    <string name="settings_tr_title">Chat Translate (GLM-4.7-Flash)</string>
-    <string name="settings_tr_desc">Translate messages into the active UI language (ZH/EN)</string>
-    <string name="settings_tr_hint">Enter Zhipu API Key</string>
-    <string name="toast_tr_key_saved">Translator API key saved</string>
+    <string name="settings_tr_title">Chat Translate (OpenAI-Compatible API)</string>
+    <string name="settings_tr_desc">Enter API URL, model &amp; key — built-in prompt follows UI language (ZH/EN)</string>
+    <string name="settings_tr_url_hint">API URL (e.g. https://api.openai.com/v1)</string>
+    <string name="settings_tr_model_hint">Model (e.g. glm-4.7-flash)</string>
+    <string name="settings_tr_hint">API Key (optional for local URLs)</string>
+    <string name="toast_tr_key_saved">Translation API settings saved</string>
 </resources>
