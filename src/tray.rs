@@ -31,6 +31,7 @@ mod win {
     pub const WM_TRAY_NOTIFY: u32 = WM_APP + 2;
     pub const WM_TRAY_TIP: u32 = WM_APP + 3;
     pub const WM_TRAY_QUIT: u32 = WM_APP + 4;
+    pub const WM_TRAY_SHOW_EXISTING: u32 = WM_APP + 5;
 
     pub const WM_LBUTTONUP: u32 = 0x0202;
     pub const WM_LBUTTONDBLCLK: u32 = 0x0203;
@@ -128,7 +129,16 @@ mod win {
     #[link(name = "kernel32")]
     extern "system" {
         pub fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
+        pub fn CreateMutexW(
+            lp_mutex_attributes: *mut c_void,
+            b_initial_owner: i32,
+            lp_name: *const u16,
+        ) -> *mut c_void;
+        pub fn GetLastError() -> u32;
+        pub fn CloseHandle(h_object: *mut c_void) -> i32;
     }
+
+    pub const ERROR_ALREADY_EXISTS: u32 = 183;
 
     #[link(name = "user32")]
     extern "system" {
@@ -158,6 +168,7 @@ mod win {
         pub fn TranslateMessage(lp_msg: *const Msg) -> i32;
         pub fn DispatchMessageW(lp_msg: *const Msg) -> Lresult;
         pub fn PostMessageW(hwnd: Hwnd, msg: u32, w_param: Wparam, l_param: Lparam) -> i32;
+        pub fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> Hwnd;
         pub fn PostQuitMessage(n_exit_code: i32);
         pub fn RegisterWindowMessageW(lp_string: *const u16) -> u32;
         pub fn LoadImageW(
@@ -372,6 +383,12 @@ unsafe extern "system" fn tray_wnd_proc(
             }
             0
         }
+        win::WM_TRAY_SHOW_EXISTING => {
+            if let Some(ctx) = TRAY_CTX.get() {
+                (ctx.callback)(TrayAction::ShowWindow);
+            }
+            0
+        }
         win::WM_TRAY_QUIT => {
             let mut nid: win::NotifyIconDataW = zeroed();
             nid.cb_size = size_of::<win::NotifyIconDataW>() as u32;
@@ -383,6 +400,51 @@ unsafe extern "system" fn tray_wnd_proc(
             0
         }
         _ => win::DefWindowProcW(hwnd, msg, w_param, l_param),
+    }
+}
+
+pub struct SingleInstanceGuard {
+    #[cfg(windows)]
+    handle: isize,
+}
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        {
+            if self.handle != 0 {
+                unsafe {
+                    win::CloseHandle(self.handle as *mut c_void);
+                }
+            }
+        }
+    }
+}
+
+/// Ensures only one GUI instance of TakedaLive runs per user session.
+/// If an instance is already running, notifies its tray window to show itself and returns None.
+pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+    #[cfg(windows)]
+    unsafe {
+        let name = to_wide_null("Local\\TakedaLive_SingleInstance_v1");
+        let h = win::CreateMutexW(null_mut(), 0, name.as_ptr());
+        if h.is_null() {
+            return Some(SingleInstanceGuard { handle: 0 });
+        }
+        if win::GetLastError() == win::ERROR_ALREADY_EXISTS {
+            win::CloseHandle(h);
+            let cls = to_wide_null("TakedaLiveTrayClass");
+            let existing = win::FindWindowW(cls.as_ptr(), null());
+            if !existing.is_null() {
+                win::PostMessageW(existing, win::WM_TRAY_SHOW_EXISTING, 0, 0);
+            }
+            return None;
+        }
+        Some(SingleInstanceGuard { handle: h as isize })
+    }
+    #[cfg(not(windows))]
+    {
+        Some(SingleInstanceGuard {})
     }
 }
 

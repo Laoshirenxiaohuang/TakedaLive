@@ -6,38 +6,57 @@ Picarto livestream player, lossless MPEG-TS recorder, GPU/CPU high-quality MP4 c
 
 Grab the latest binaries from [Releases](https://github.com/Laoshirenxiaohuang/TakedaLive/releases/latest):
 
-- **Windows Full Portable (`TKLive-v1.1.1-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue). Also automatically detected and extracted by the in-app auto-updater.
+- **Windows Full Portable (`TKLive-v1.2.0-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue). Also automatically detected and extracted by the in-app auto-updater.
 - **Android (`TakedaLive-Android.apk`)**: Native Kotlin + Material 3 + Media3 ExoPlayer app (minSdk 26 / Android 8.0+, targetSdk 34). Scoped to live watching, FC2 anonymous chat & log saving, lossless PNG snapshots, live-start push alerts, PiP, and landscape fullscreen.
 
 ## Features
 
 - **Windows & Android**
   - Switchable Picarto live watching (default: `TakedaHiromitu01`) with HLS / MP4 toggle and weak-network smooth buffering + automatic fallback.
-  - FC2 anonymous chatroom client (default room: `63167738`, fixed `lang: "ja"` composer) with heartbeat ACK timeout, auto-reconnect, and two-tone host message alert chime.
+  - Player canvas tools: horizontal flip, 90° rotate, zoom & drag-to-pan for artwork inspection.
+  - FC2 anonymous chatroom client (default room: `63167738`, fixed `lang: "ja"` composer) with heartbeat ACK timeout, auto-reconnect, two-tone host message chime, and **Host-Only** filter.
+  - **One-Click Chat Translation** via Zhipu **GLM-4.7-Flash** (follows active UI language ZH/EN; bring your own API key in Settings).
   - Daily UTF-8 auto-saved chat logs, TXT/JSON export, and in-app Vault viewer.
   - Lossless HD PNG live snapshots with fullscreen lightbox.
   - Light / Dark themes and bilingual Chinese / English UI.
   - **Auto-Update**: Fixed official source `Laoshirenxiaohuang/TakedaLive` with SHA-256 verification.
 - **Windows Exclusive**
-  - Lossless `-c copy` MPEG-TS live recording with live size/rate telemetry and auto-record on live.
-  - Auto-detected GPU (`AMF` / `NVENC` / `QSV`) or CPU (`libx264` / `libx265`) MP4 compression with AAC passthrough, `-movflags +faststart`, serial queue, and cancel support.
-  - One-click Always-On-Top (`Alt+T`) and pure Win32 system tray background live monitoring.
+  - Instant async cold start (hardware detection runs in background), single-instance mutex (restores minimized tray window), 2 MB log rotation, and dynamic HTTP/SOCKS5 system proxy auto-refresh.
+  - Lossless `-c copy` MPEG-TS live recording with manual-stop auto-record guard, live size/rate telemetry, and atomic `.part.mp4` GPU (`AMF`/`NVENC`/`QSV`) or CPU (`libx264`/`libx265`) MP4 compression with queue & cancel.
+  - Optional snapshot copy-to-clipboard, One-click Always-On-Top (`Alt+T`), and pure Win32 system tray background monitoring.
+- **Android Exclusive**
+  - Landscape floating danmaku overlay (toggleable, latest 3 messages).
+  - Fullscreen gestures (left swipe brightness, right swipe volume, double-tap pause/play, pinch zoom & pan, screen lock).
+  - Network-switch auto-reconnect, foreground polling when background monitor is disabled, configurable offline check interval (`15s`/`30s`/`60s`), and background audio policy.
 
 ## Build from Source
 
-### Windows (Rust + LLVM-MinGW)
+### Windows (Rust + MSVC / LLVM-MinGW)
 ```powershell
 cargo test
 cargo build --release
 ```
 
 ### Android (JDK 17 + Android SDK 34 + Gradle 8.7)
+Configure `android/local.properties` (excluded from git) or environment variables:
+- `TAKEDA_KEYSTORE_PASS`
+- `TAKEDA_KEY_ALIAS`
+- `TAKEDA_KEY_PASS`
+- `TAKEDA_KEYSTORE_PATH` (optional, defaults to `../takedalive-release.jks`)
+
 ```powershell
 cd android
 gradle testDebugUnitTest assembleRelease
 ```
 
-> Release signing keystore (`android/takedalive-release.jks`) and local FFmpeg/WebView2 runtime binaries are excluded from git via `.gitignore`.
+### GitHub Actions Automated Releases
+Push a `v*` tag to trigger `.github/workflows/release.yml` (builds Windows portable zip + Android APK and publishes the GitHub Release). Add these repository secrets for signed APK releases:
+- `ANDROID_KEYSTORE_BASE64`
+- `TAKEDA_KEYSTORE_PASS`
+- `TAKEDA_KEY_ALIAS`
+- `TAKEDA_KEY_PASS`
+
+> Keystores, passwords, API keys, runtime binaries, and user data are excluded from git via `.gitignore`.
 
 ---
 
@@ -45,6 +64,6 @@ gradle testDebugUnitTest assembleRelease
 
 **TakedaLive** 是面向 Picarto 直播与 FC2 匿名聊天室的双端工具（Windows 纯便携版 + Android 原生版）。
 
-- **Windows 端**：独立 WebView2 窗口（零注册表/零外部目录残留）、弱网缓冲 HLS/MP4 播放、MPEG-TS 无损直录、独显/CPU 高画质 MP4 压制与队列取消、高清无损截图、一键置顶（`Alt+T`）、系统托盘蹲播提醒、FC2 匿名聊天与记录保存/主播提示音。
-- **Android 端**：复刻 PC 版 Studio UI（浅/深双主题 + 中英双语），支持看播（弱网缓冲、画中画、横屏全屏）、FC2 匿名聊天与记录保存、无损截图、后台开播通知与主播发言提示音。
-- **自动更新**：双端固定连接官方仓库 `Laoshirenxiaohuang/TakedaLive`，发布新版 GitHub Release 后即可一键检查、校验并更新。
+- **Windows 端**：异步秒开启动、单实例防多开、动态 HTTP/SOCKS5 代理刷新、2 MB 日志轮转、弱网缓冲 HLS/MP4 播放、画面镜像/旋转/缩放拖动、无损直录（手停防重开）与 `.part.mp4` 原子压制、高清截图可选同时复制剪贴板、一键置顶（`Alt+T`）、托盘蹲播提醒、FC2 匿名聊天、「只看主播」过滤与智谱 GLM-4.7-Flash 一键翻译。
+- **Android 端**：复刻 PC 版 Studio UI，新增「只看主播」过滤、GLM-4.7-Flash 聊天一键翻译、画面镜像/旋转/缩放、横屏悬浮弹幕、亮度/音量/双击/锁屏手势、网络切换自动重连、前台离线轮询与省电检测间隔。
+- **自动构建发布**：支持通过 `.github/workflows/release.yml` 推送 `v*` 标签自动打包双端安装包并发布 GitHub Release。

@@ -126,4 +126,35 @@
     <string name="settings_section_channels">频道与聊天室</string>
     <string name="settings_section_features">播放、聊天与提醒</string>
     <string name="settings_section_appearance">外观与语言</string>
+
+    <string name="chat_host_only">只看主播</string>
+    <string name="chat_host_only_on">只看主播：已开启</string>
+    <string name="chat_host_only_off">只看主播：已关闭</string>
+    <string name="chat_translate">翻译</string>
+    <string name="chat_translating">翻译中…</string>
+    <string name="chat_tr_no_key">请先在设置中填写智谱 API Key</string>
+    <string name="chat_tr_rate_limit">接口当前繁忙或限流，请稍后再试</string>
+    <string name="chat_tr_auth">智谱 API Key 无效或未授权</string>
+    <string name="chat_tr_failed">翻译失败：%1$s</string>
+    <string name="canvas_flip">镜像</string>
+    <string name="canvas_rotate">旋转</string>
+    <string name="danmaku_toggle">弹幕</string>
+    <string name="danmaku_on">横屏悬浮弹幕：已开启</string>
+    <string name="danmaku_off">横屏悬浮弹幕：已关闭</string>
+    <string name="player_lock">锁定防误触</string>
+    <string name="player_locked">已锁定屏幕</string>
+    <string name="player_unlocked">已解锁屏幕</string>
+    <string name="osd_brightness">亮度 %1$d%%</string>
+    <string name="osd_volume">音量 %1$d%%</string>
+    <string name="osd_paused">已暂停</string>
+    <string name="osd_playing">播放中</string>
+    <string name="settings_danmaku">横屏悬浮弹幕</string>
+    <string name="settings_danmaku_desc">全屏横屏观看时在左下角半透明显示最新 3 条聊天</string>
+    <string name="settings_bg_audio">切到后台继续听音</string>
+    <string name="settings_bg_audio_desc">关闭后离开应用将自动暂停拉流以省流量</string>
+    <string name="settings_poll_interval">未开播检测间隔</string>
+    <string name="settings_tr_title">聊天一键翻译（智谱 GLM-4.7-Flash）</string>
+    <string name="settings_tr_desc">根据界面语言（中文/英文）自动翻译单条聊天消息</string>
+    <string name="settings_tr_hint">输入智谱 API Key</string>
+    <string name="toast_tr_key_saved">翻译 API Key 已保存</string>
 </resources>

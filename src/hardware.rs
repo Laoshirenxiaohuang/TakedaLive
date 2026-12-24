@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -35,6 +35,31 @@ pub struct HardwareReport {
     pub encoders: EncoderAvailability,
     pub recommended_h264: String,
     pub recommended_hevc: String,
+}
+
+impl HardwareReport {
+    pub fn pending() -> Self {
+        Self {
+            ffmpeg_path: None,
+            ffprobe_path: None,
+            ffmpeg_version: None,
+            gpus: Vec::new(),
+            has_discrete_gpu: false,
+            detected_gpu_vendor: "Detecting...".to_string(),
+            encoders: EncoderAvailability {
+                h264_nvenc: false,
+                hevc_nvenc: false,
+                h264_amf: false,
+                hevc_amf: false,
+                h264_qsv: false,
+                hevc_qsv: false,
+                libx264: false,
+                libx265: false,
+            },
+            recommended_h264: "detecting".to_string(),
+            recommended_hevc: "detecting".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -397,25 +422,36 @@ pub fn select_encoder(
     anyhow::bail!("未找到任何可用的 H.264/HEVC 编码器，请确保安装了完整版 FFmpeg")
 }
 
-/// Find the best FFmpeg binary on Windows, scoring candidates that include hardware encoders higher.
+/// Find the best FFmpeg binary on Windows. Prefer portable <exe_dir>\bin\ffmpeg.exe immediately
+/// so startup never wastes time spawning extra PATH scans when the bundled binary is present.
 fn find_best_ffmpeg() -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-
     if let Ok(env_path) = std::env::var("FFMPEG_PATH") {
-        candidates.push(PathBuf::from(env_path));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("ffmpeg.exe"));
-            candidates.push(dir.join("bin").join("ffmpeg.exe"));
+        let p = PathBuf::from(env_path.trim());
+        if p.is_file() {
+            return Some(p);
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("ffmpeg.exe"));
-        candidates.push(cwd.join("bin").join("ffmpeg.exe"));
+
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bundled_bin = dir.join("bin").join("ffmpeg.exe");
+            if bundled_bin.is_file() {
+                return Some(bundled_bin);
+            }
+            let bundled_root = dir.join("ffmpeg.exe");
+            if bundled_root.is_file() {
+                return Some(bundled_root);
+            }
+        }
     }
 
-    // Check PATH via where.exe
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("bin").join("ffmpeg.exe"));
+        candidates.push(cwd.join("ffmpeg.exe"));
+    }
+
+    // Fallback to system PATH via where.exe
     if let Ok(out) = hidden_cmd("where.exe").arg("ffmpeg.exe").output() {
         if out.status.success() {
             for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -427,14 +463,9 @@ fn find_best_ffmpeg() -> Option<PathBuf> {
         }
     }
 
-    // Common local locations on Windows
     for common in [
-        r"D:\takedalive\bin\ffmpeg.exe",
-        r"D:\takedalive\ffmpeg.exe",
-        r"D:\AegisubEX-win64-portable\ffmpeg.exe",
         r"C:\ffmpeg\bin\ffmpeg.exe",
         r"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
-        r"C:\MediaToolkit\ffmpeg.exe",
     ] {
         candidates.push(PathBuf::from(common));
     }
@@ -613,19 +644,63 @@ fn detect_windows_gpus() -> Vec<GpuAdapter> {
     gpus
 }
 
-/// Inspect audio codec of an input file using ffmpeg -i (works even without ffprobe).
-pub fn detect_input_audio_is_aac(ffmpeg: &str, input: &Path) -> Result<bool> {
-    let output = hidden_cmd(ffmpeg)
-        .args(["-hide_banner", "-i"])
-        .arg(input)
-        .output()
-        .context("运行 ffmpeg 探测音频编码失败")?;
+/// Inspect audio codec (is AAC?) and duration in microseconds with ONE async `ffmpeg -i` call.
+pub async fn probe_media_info(ffmpeg: &str, input: &Path) -> (bool, u64) {
+    let mut cmd = tokio::process::Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-i"]).arg(input);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let Ok(output) = cmd.output().await else {
+        return (false, 0);
+    };
     let stderr = String::from_utf8_lossy(&output.stderr);
+    parse_ffmpeg_media_info(&stderr)
+}
+
+pub fn parse_ffmpeg_media_info(stderr: &str) -> (bool, u64) {
+    let mut is_aac = false;
     for line in stderr.lines() {
         let l = line.to_lowercase();
         if l.contains("stream #") && l.contains("audio:") {
-            return Ok(l.contains("audio: aac"));
+            is_aac = l.contains("audio: aac");
+            break;
         }
     }
-    Ok(false)
+    let duration_us = (|| {
+        let pos = stderr.find("Duration:")?;
+        let rest = stderr[pos + "Duration:".len()..].trim_start();
+        let token = rest.split(',').next()?.trim();
+        let mut parts = token.split(':');
+        let h: u64 = parts.next()?.parse().ok()?;
+        let m: u64 = parts.next()?.parse().ok()?;
+        let sec_part = parts.next()?;
+        let (s_str, cs_str) = sec_part.split_once('.')?;
+        let s: u64 = s_str.parse().ok()?;
+        let frac_us: u64 = match cs_str.len() {
+            1 => cs_str.parse::<u64>().ok()? * 100_000,
+            2 => cs_str.parse::<u64>().ok()? * 10_000,
+            3 => cs_str.parse::<u64>().ok()? * 1_000,
+            _ => cs_str[..6.min(cs_str.len())].parse::<u64>().ok()?,
+        };
+        Some(((h * 3600 + m * 60 + s) * 1_000_000) + frac_us)
+    })()
+    .unwrap_or(0);
+    (is_aac, duration_us)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_ffmpeg_media_info_extracts_aac_and_duration() {
+        let sample = "Input #0, mpegts, from 'a.ts':\n  Duration: 01:02:03.45, start: 1.4, bitrate: 2500 kb/s\n  Stream #0:0: Video: h264\n  Stream #0:1: Audio: aac (LC), 48000 Hz\n";
+        assert_eq!(parse_ffmpeg_media_info(sample), (true, 3_723_450_000));
+
+        let mp3 = "  Duration: 00:00:12.5, start: 0.0\n  Stream #0:1: Audio: mp3, 44100 Hz\n";
+        assert_eq!(parse_ffmpeg_media_info(mp3), (false, 12_500_000));
+    }
 }

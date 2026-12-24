@@ -368,6 +368,32 @@
                     app:tint="#FFFFFF" />
 
                 <ImageButton
+                    android:id="@+id/btnHudDanmaku"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_hud_pill"
+                    android:contentDescription="@string/danmaku_toggle"
+                    android:padding="6dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_danmaku"
+                    android:visibility="gone"
+                    app:tint="#FFFFFF" />
+
+                <ImageButton
+                    android:id="@+id/btnHudLock"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_hud_pill"
+                    android:contentDescription="@string/player_lock"
+                    android:padding="6dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_unlock"
+                    android:visibility="gone"
+                    app:tint="#FFFFFF" />
+
+                <ImageButton
                     android:id="@+id/btnHudPip"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
@@ -390,6 +416,43 @@
                     android:src="@drawable/ic_fullscreen"
                     app:tint="#FFFFFF" />
             </LinearLayout>
+
+            <!-- Landscape Floating Danmaku Overlay -->
+            <LinearLayout
+                android:id="@+id/danmakuOverlay"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginBottom="46dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:maxWidth="310dp"
+                android:orientation="vertical"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent" />
+
+            <!-- Gesture OSD (Brightness / Volume / Zoom / Pause) -->
+            <TextView
+                android:id="@+id/tvGestureOsd"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_hud_pill"
+                android:clickable="false"
+                android:focusable="false"
+                android:fontFamily="monospace"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="8dp"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
             <!-- PC-Mirrored Compact Offline Overlay Card -->
             <FrameLayout
@@ -695,6 +758,78 @@
                         android:textSize="11.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnCanvasFlip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="9dp"
+                    android:paddingEnd="10dp">
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:contentDescription="@string/canvas_flip"
+                        android:src="@drawable/ic_flip_h"
+                        app:tint="@color/text_secondary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:text="@string/canvas_flip"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnCanvasRotate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="9dp"
+                    android:paddingEnd="10dp">
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:contentDescription="@string/canvas_rotate"
+                        android:src="@drawable/ic_rotate_cw"
+                        app:tint="@color/text_secondary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:text="@string/canvas_rotate"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnCanvasReset"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_accent"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="1.0x"
+                    android:textColor="@color/accent_ink"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>
@@ -781,6 +916,18 @@
                     android:src="@drawable/ic_settings_sliders"
                     app:tint="@color/text_secondary" />
             </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnHostOnly"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/bg_rail_btn"
+                android:contentDescription="@string/chat_host_only"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_host_only"
+                app:tint="@color/text_secondary" />
 
             <ImageButton
                 android:id="@+id/btnHostSound"

@@ -11,7 +11,8 @@ use tokio::sync::{broadcast, Mutex, Notify, RwLock};
 use tokio::time::{sleep, Duration};
 
 use crate::config::{CompressionSettings, EncodeBackendMode, VideoCodec};
-use crate::hardware::{detect_input_audio_is_aac, select_encoder, HardwareReport};
+use crate::hardware::{probe_media_info, select_encoder, HardwareReport};
+use crate::proxy::DynamicProxy;
 use crate::util::{next_id, now_filename_ts, now_ymd_hms, system_time_to_local_ymd_hms};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,9 +99,9 @@ struct ActiveRecorderProc {
 }
 
 pub struct MediaManager {
-    pub hardware: HardwareReport,
+    pub hardware: Arc<RwLock<HardwareReport>>,
     pub recordings_dir: PathBuf,
-    pub proxy_url: Option<String>,
+    pub proxy: DynamicProxy,
     pub recorder_state: Arc<RwLock<RecorderState>>,
     pub compression_state: Arc<RwLock<Option<CompressionTaskState>>>,
     active_proc: Arc<Mutex<Option<ActiveRecorderProc>>>,
@@ -112,15 +113,15 @@ pub struct MediaManager {
 
 impl MediaManager {
     pub fn new(
-        hardware: HardwareReport,
+        hardware: Arc<RwLock<HardwareReport>>,
         recordings_dir: PathBuf,
-        proxy_url: Option<String>,
+        proxy: DynamicProxy,
         event_tx: broadcast::Sender<serde_json::Value>,
     ) -> Self {
         Self {
             hardware,
             recordings_dir,
-            proxy_url,
+            proxy,
             recorder_state: Arc::new(RwLock::new(RecorderState::default())),
             compression_state: Arc::new(RwLock::new(None)),
             active_proc: Arc::new(Mutex::new(None)),
@@ -129,6 +130,13 @@ impl MediaManager {
             compress_notify: Arc::new(Notify::new()),
             event_tx,
         }
+    }
+
+    pub async fn is_compressing(&self) -> bool {
+        if self.active_compress.lock().await.is_some() {
+            return true;
+        }
+        !self.compress_queue.lock().await.is_empty()
     }
 
     pub fn spawn_compress_worker(self: &Arc<Self>) {
@@ -281,6 +289,8 @@ impl MediaManager {
     ) -> Result<String> {
         let ffmpeg = self
             .hardware
+            .read()
+            .await
             .ffmpeg_path
             .clone()
             .ok_or_else(|| anyhow!("未找到 ffmpeg.exe，无法录制直播"))?;
@@ -304,8 +314,8 @@ impl MediaManager {
         log_info!("Starting recording {} -> {}", stream_url, output_path.display());
 
         let mut cmd = Command::new(&ffmpeg);
-        if let Some(ref p) = self.proxy_url {
-            cmd.env("http_proxy", p).env("https_proxy", p);
+        if let Some(p) = self.proxy.get() {
+            cmd.env("http_proxy", &p).env("https_proxy", &p);
         }
         cmd.args([
             "-hide_banner",
@@ -499,8 +509,8 @@ impl MediaManager {
         input_path: PathBuf,
         settings: CompressionSettings,
     ) -> Result<CompressionTaskState> {
-        let ffmpeg = self
-            .hardware
+        let hw_snapshot = self.hardware.read().await.clone();
+        let ffmpeg = hw_snapshot
             .ffmpeg_path
             .clone()
             .ok_or_else(|| anyhow!("未找到 ffmpeg.exe，无法压缩视频"))?;
@@ -510,7 +520,7 @@ impl MediaManager {
         }
 
         let input_bytes = std::fs::metadata(&input_path)?.len();
-        let selected = select_encoder(&self.hardware, &settings)?;
+        let selected = select_encoder(&hw_snapshot, &settings)?;
 
         let result = self
             .run_ffmpeg_compress(&job_id, &ffmpeg, &input_path, input_bytes, &selected, &settings)
@@ -546,7 +556,7 @@ impl MediaManager {
                 log_warn!("GPU 编码失败 ({}), 自动降级为 CPU 高画质编码...", gpu_err);
                 let mut cpu_settings = settings.clone();
                 cpu_settings.backend = EncodeBackendMode::Cpu;
-                let cpu_enc = select_encoder(&self.hardware, &cpu_settings)?;
+                let cpu_enc = select_encoder(&hw_snapshot, &cpu_settings)?;
                 self.run_ffmpeg_compress(
                     &job_id,
                     &ffmpeg,
@@ -578,9 +588,12 @@ impl MediaManager {
         let suffix = if selected.is_hardware { "gpu" } else { "cpu" };
         let out_name = format!("{}_{}_{}.mp4", stem, suffix, selected.encoder_name);
         let output_path = self.recordings_dir.join(&out_name);
+        let temp_output_path = self.recordings_dir.join(format!(
+            "{}_{}_{}.part.mp4",
+            stem, suffix, selected.encoder_name
+        ));
 
-        let audio_is_aac = detect_input_audio_is_aac(ffmpeg, input_path).unwrap_or(false);
-        let duration_us = probe_duration_us(ffmpeg, input_path).unwrap_or(0);
+        let (audio_is_aac, duration_us) = probe_media_info(ffmpeg, input_path).await;
 
         let initial_state = CompressionTaskState {
             job_id: job_id.to_string(),
@@ -628,11 +641,13 @@ impl MediaManager {
         args.extend([
             "-movflags".into(),
             "+faststart".into(),
+            "-f".into(),
+            "mp4".into(),
             "-progress".into(),
             "pipe:1".into(),
             "-nostats".into(),
             "-y".into(),
-            output_path.to_string_lossy().to_string(),
+            temp_output_path.to_string_lossy().to_string(),
         ]);
 
         log_info!("Running FFmpeg compress: {} {}", ffmpeg, args.join(" "));
@@ -718,7 +733,7 @@ impl MediaManager {
             *active = None;
         }
         if cancelled.load(Ordering::Relaxed) {
-            let _ = std::fs::remove_file(&output_path);
+            let _ = std::fs::remove_file(&temp_output_path);
             {
                 let mut cs = self.compression_state.write().await;
                 if let Some(st) = cs.as_mut() {
@@ -730,6 +745,7 @@ impl MediaManager {
             return Err(anyhow!("CANCELLED"));
         }
         if !status.success() {
+            let _ = std::fs::remove_file(&temp_output_path);
             let err_msg = err_buf.lock().await.trim().to_string();
             let detail = if err_msg.is_empty() {
                 format!("FFmpeg 退出码: {}", status)
@@ -747,10 +763,17 @@ impl MediaManager {
             return Err(anyhow!(detail));
         }
 
-        let out_bytes = std::fs::metadata(&output_path).map(|m| m.len()).unwrap_or(0);
+        let out_bytes = std::fs::metadata(&temp_output_path).map(|m| m.len()).unwrap_or(0);
         if out_bytes == 0 {
+            let _ = std::fs::remove_file(&temp_output_path);
             return Err(anyhow!("压缩输出文件大小为 0"));
         }
+
+        if output_path.exists() {
+            let _ = std::fs::remove_file(&output_path);
+        }
+        std::fs::rename(&temp_output_path, &output_path)
+            .with_context(|| format!("重命名临时压缩文件失败: {}", output_path.display()))?;
 
         if settings.delete_raw_after_compress && input_path != output_path {
             let _ = std::fs::remove_file(input_path);
@@ -847,31 +870,6 @@ impl MediaManager {
     }
 }
 
-fn probe_duration_us(ffmpeg: &str, input: &Path) -> Option<u64> {
-    let out = crate::util::hidden_cmd(ffmpeg)
-        .args(["-hide_banner", "-i"])
-        .arg(input)
-        .output()
-        .ok()?;
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let pos = stderr.find("Duration:")?;
-    let rest = stderr[pos + "Duration:".len()..].trim_start();
-    let token = rest.split(',').next()?.trim();
-    let mut parts = token.split(':');
-    let h: u64 = parts.next()?.parse().ok()?;
-    let m: u64 = parts.next()?.parse().ok()?;
-    let sec_part = parts.next()?;
-    let (s_str, cs_str) = sec_part.split_once('.')?;
-    let s: u64 = s_str.parse().ok()?;
-    let frac_us: u64 = match cs_str.len() {
-        1 => cs_str.parse::<u64>().ok()? * 100_000,
-        2 => cs_str.parse::<u64>().ok()? * 10_000,
-        3 => cs_str.parse::<u64>().ok()? * 1_000,
-        _ => cs_str[..6.min(cs_str.len())].parse::<u64>().ok()?,
-    };
-    Some(((h * 3600 + m * 60 + s) * 1_000_000) + frac_us)
-}
-
 fn human_bytes(b: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;
@@ -924,7 +922,12 @@ mod tests {
                 recommended_hevc: "libx265".into(),
             };
             let (tx, _) = broadcast::channel(32);
-            let mgr = MediaManager::new(hw, dir.clone(), None, tx);
+            let mgr = MediaManager::new(
+                Arc::new(RwLock::new(hw)),
+                dir.clone(),
+                DynamicProxy::new(None),
+                tx,
+            );
 
             let job = mgr
                 .enqueue_compression(sample.clone(), CompressionSettings::default())

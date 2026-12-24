@@ -9,6 +9,7 @@ mod hardware;
 mod picarto;
 mod proxy;
 mod recorder;
+mod translator;
 mod tray;
 mod updater;
 
@@ -45,14 +46,18 @@ use wry::WebViewBuilderExtWindows;
 
 use crate::config::{AppConfig, CompressionSettings};
 use crate::fc2_chat::{Fc2ChatHandle, OutgoingComment};
-use crate::hardware::detect_hardware;
+use crate::hardware::{detect_hardware, HardwareReport};
 use crate::picarto::{fetch_picarto_status, rewrite_m3u8, PicartoStatus};
+use crate::proxy::DynamicProxy;
 use crate::recorder::MediaManager;
+use crate::translator::ChatTranslator;
 use crate::tray::{TrayAction, TrayHandle};
 
 const INDEX_HTML_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/index.html.gz"));
 const DESIGN_CSS_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/design.css.gz"));
 const HLS_JS_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hls.min.js.gz"));
+const I18N_JS_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/i18n.js.gz"));
+const APP_JS_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.js.gz"));
 const ICON_RGBA: &[u8] = include_bytes!("../assets/icon_32.rgba");
 const AVATAR_PNG: &[u8] = include_bytes!("../assets/avatar_160.png");
 
@@ -73,14 +78,23 @@ struct AppState {
     stream_http: Client,
     config: Arc<RwLock<AppConfig>>,
     picarto_status: Arc<RwLock<Option<PicartoStatus>>>,
+    manual_stopped_live_channel: Arc<RwLock<Option<String>>>,
     media: Arc<MediaManager>,
     chat: Arc<Fc2ChatHandle>,
+    translator: Arc<ChatTranslator>,
     event_tx: broadcast::Sender<serde_json::Value>,
     snapshots_dir: PathBuf,
     chat_logs_dir: PathBuf,
     updater: Arc<updater::UpdateManager>,
     tray: Option<Arc<TrayHandle>>,
     ui_proxy: Option<EventLoopProxy<UserEvent>>,
+}
+
+#[derive(Deserialize)]
+struct TranslateChatReq {
+    text: String,
+    target_lang: Option<String>,
+    api_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -150,6 +164,8 @@ struct UpdateSettingsReq {
     host_msg_sound: Option<bool>,
     weak_network_mode: Option<bool>,
     auto_check_update: Option<bool>,
+    copy_snapshot_to_clipboard: Option<bool>,
+    zhipu_api_key: Option<String>,
     ui_lang: Option<String>,
     compression: Option<CompressionSettings>,
 }
@@ -237,54 +253,80 @@ async fn run_backend(
         cfg.picarto_channel, cfg.fc2_domain, cfg.fc2_room_id
     );
 
-    // Detect GPU/CPU hardware & FFmpeg encoders via live 1-frame smoke test
-    let hw_report = tokio::task::spawn_blocking(detect_hardware).await?;
-    log_info!(
-        "Hardware detected: GPU={} (discrete={}), FFmpeg={:?}, H264={}, HEVC={}",
-        hw_report.detected_gpu_vendor,
-        hw_report.has_discrete_gpu,
-        hw_report.ffmpeg_path,
-        hw_report.recommended_h264,
-        hw_report.recommended_hevc
-    );
-
-    let system_proxy = proxy::detect_system_proxy();
-    if let Some(ref p) = system_proxy {
+    let initial_proxy = proxy::detect_system_proxy();
+    if let Some(ref p) = initial_proxy {
         log_info!("Detected system proxy: {}", p);
     }
+    let dynamic_proxy = DynamicProxy::new(initial_proxy);
 
-    let mut http_builder = Client::builder()
+    let proxy_for_http = dynamic_proxy.clone();
+    let http = Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-    if let Some(ref p) = system_proxy {
-        if let Ok(prx) = reqwest::Proxy::all(p) {
-            http_builder = http_builder.proxy(prx);
-        }
-    }
-    let http = http_builder.build()?;
+        .proxy(reqwest::Proxy::custom(move |_url| proxy_for_http.get()))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .build()?;
 
-    let mut stream_builder = Client::builder()
+    let proxy_for_stream = dynamic_proxy.clone();
+    let stream_http = Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .tcp_keepalive(Some(Duration::from_secs(30)))
         .pool_idle_timeout(Some(Duration::from_secs(90)))
         .pool_max_idle_per_host(8)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-    if let Some(ref p) = system_proxy {
-        if let Ok(prx) = reqwest::Proxy::all(p) {
-            stream_builder = stream_builder.proxy(prx);
-        }
-    }
-    let stream_http = stream_builder.build().unwrap_or_else(|_| http.clone());
+        .proxy(reqwest::Proxy::custom(move |_url| proxy_for_stream.get()))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .build()
+        .unwrap_or_else(|_| http.clone());
 
     let (event_tx, _) = broadcast::channel::<serde_json::Value>(1024);
 
+    // Initialize with instant pending report so window opens in <300ms; detect hardware asynchronously.
+    let hardware_lock = Arc::new(RwLock::new(HardwareReport::pending()));
     let media = Arc::new(MediaManager::new(
-        hw_report,
+        hardware_lock.clone(),
         cfg.recordings_dir.clone(),
-        system_proxy.clone(),
+        dynamic_proxy.clone(),
         event_tx.clone(),
     ));
     media.spawn_compress_worker();
+
+    {
+        let hw_lock = hardware_lock.clone();
+        let tx = event_tx.clone();
+        tokio::spawn(async move {
+            match tokio::task::spawn_blocking(detect_hardware).await {
+                Ok(report) => {
+                    log_info!(
+                        "Hardware detected: GPU={} (discrete={}), FFmpeg={:?}, H264={}, HEVC={}",
+                        report.detected_gpu_vendor,
+                        report.has_discrete_gpu,
+                        report.ffmpeg_path,
+                        report.recommended_h264,
+                        report.recommended_hevc
+                    );
+                    *hw_lock.write().await = report.clone();
+                    let _ = tx.send(serde_json::json!({
+                        "type": "hardware_ready",
+                        "data": report
+                    }));
+                }
+                Err(e) => {
+                    log_warn!("Background hardware detection failed: {}", e);
+                }
+            }
+        });
+    }
+
+    // Periodically refresh system proxy settings so VPN/proxy toggles take effect without restarting.
+    {
+        let dyn_proxy = dynamic_proxy.clone();
+        tokio::spawn(async move {
+            loop {
+                sleep(Duration::from_secs(20)).await;
+                let p = dyn_proxy.clone();
+                let _ = tokio::task::spawn_blocking(move || p.refresh()).await;
+            }
+        });
+    }
 
     if let Some(ref t) = tray {
         t.set_lang(&cfg.ui_lang);
@@ -298,11 +340,13 @@ async fn run_backend(
         http.clone(),
         cfg.fc2_domain.clone(),
         cfg.fc2_room_id.clone(),
-        system_proxy.clone(),
+        dynamic_proxy.clone(),
         chat_logs_dir.clone(),
         auto_save_chat_flag,
         event_tx.clone(),
     ));
+
+    let translator = Arc::new(ChatTranslator::new(http.clone()));
 
     let base_dir = resolve_app_dir();
     let updater = Arc::new(updater::UpdateManager::new(
@@ -321,8 +365,10 @@ async fn run_backend(
         stream_http,
         config: Arc::new(RwLock::new(cfg)),
         picarto_status: Arc::new(RwLock::new(None)),
+        manual_stopped_live_channel: Arc::new(RwLock::new(None)),
         media: media.clone(),
         chat,
+        translator,
         event_tx,
         snapshots_dir,
         chat_logs_dir,
@@ -351,6 +397,8 @@ async fn run_backend(
         .route("/", get(serve_index))
         .route("/assets/hls.min.js", get(serve_hls_js))
         .route("/assets/design.css", get(serve_design_css))
+        .route("/assets/i18n.js", get(serve_i18n_js))
+        .route("/assets/app.js", get(serve_app_js))
         .route("/assets/avatar.png", get(serve_avatar_png))
         .route("/assets/ui-font.woff2", get(serve_ui_font))
         .route("/ws/events", get(ws_events_handler))
@@ -392,6 +440,7 @@ async fn run_backend(
         .route("/api/update/cancel", post(api_update_cancel))
         .route("/api/chat/state", get(api_chat_state))
         .route("/api/chat/send", post(api_chat_send))
+        .route("/api/chat/translate", post(api_chat_translate))
         .route("/api/chat/room", post(api_chat_switch))
         .route("/api/chat/reconnect", post(api_chat_reconnect))
         .route("/api/chat/export", post(api_export_chat_log))
@@ -426,6 +475,14 @@ fn main() -> anyhow::Result<()> {
     if headless {
         return rt.block_on(run_backend(cfg, None, None, None));
     }
+
+    let _single_guard = match tray::acquire_single_instance() {
+        Some(g) => g,
+        None => {
+            log_info!("Another TakedaLive instance is already running; brought it to foreground.");
+            return Ok(());
+        }
+    };
 
     let initial_always_on_top = cfg.always_on_top;
 
@@ -539,13 +596,13 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                 } else {
-                    let is_rec = rt_handle
-                        .block_on(async { app_state.media.recorder_state.read().await.is_recording });
-                    if is_rec {
-                        rt_handle.block_on(async {
+                    rt_handle.block_on(async {
+                        if app_state.media.recorder_state.read().await.is_recording {
                             let _ = app_state.media.stop_recording().await;
-                        });
-                    }
+                        }
+                        app_state.media.clear_compression_queue().await;
+                        let _ = app_state.media.cancel_compression(None).await;
+                    });
                     if let Some(ref t) = tray {
                         t.shutdown();
                     }
@@ -628,13 +685,13 @@ fn main() -> anyhow::Result<()> {
                     });
                 }
                 UserEvent::Quit => {
-                    let is_rec = rt_handle
-                        .block_on(async { app_state.media.recorder_state.read().await.is_recording });
-                    if is_rec {
-                        rt_handle.block_on(async {
+                    rt_handle.block_on(async {
+                        if app_state.media.recorder_state.read().await.is_recording {
                             let _ = app_state.media.stop_recording().await;
-                        });
-                    }
+                        }
+                        app_state.media.clear_compression_queue().await;
+                        let _ = app_state.media.cancel_compression(None).await;
+                    });
                     if let Some(ref t) = tray {
                         t.shutdown();
                     }
@@ -666,12 +723,16 @@ fn spawn_picarto_poller(state: Arc<AppState>) {
             if channel != last_channel {
                 last_channel = channel.clone();
                 was_live = None;
+                *state.manual_stopped_live_channel.write().await = None;
             }
 
             match fetch_picarto_status(&state.http, &channel).await {
                 Ok(status) => {
                     let is_live = status.online || status.streaming;
                     let stream_url = status.hls_url.clone().or_else(|| status.mp4_url.clone());
+                    if !is_live {
+                        *state.manual_stopped_live_channel.write().await = None;
+                    }
 
                     {
                         let mut st = state.picarto_status.write().await;
@@ -731,8 +792,15 @@ fn spawn_picarto_poller(state: Arc<AppState>) {
                     was_live = Some(is_live);
 
                     if auto_record && is_live {
+                        let manually_stopped = state
+                            .manual_stopped_live_channel
+                            .read()
+                            .await
+                            .as_deref()
+                            .map(|c| c.eq_ignore_ascii_case(&channel))
+                            .unwrap_or(false);
                         let already = state.media.recorder_state.read().await.is_recording;
-                        if !already {
+                        if !already && !manually_stopped {
                             if let Some(u) = stream_url {
                                 log_info!("Auto-record triggered for live channel {}", channel);
                                 if let Err(e) = state
@@ -787,6 +855,22 @@ async fn serve_design_css() -> Response {
     )
 }
 
+async fn serve_i18n_js() -> Response {
+    serve_gz(
+        I18N_JS_GZ,
+        "application/javascript; charset=utf-8",
+        "no-cache",
+    )
+}
+
+async fn serve_app_js() -> Response {
+    serve_gz(
+        APP_JS_GZ,
+        "application/javascript; charset=utf-8",
+        "no-cache",
+    )
+}
+
 async fn serve_avatar_png() -> Response {
     Response::builder()
         .status(StatusCode::OK)
@@ -831,12 +915,24 @@ async fn api_bootstrap(State(state): State<Arc<AppState>>) -> impl IntoResponse 
             picarto = Some(fresh);
         }
     }
+    let hardware = state.media.hardware.read().await.clone();
     let recorder = state.media.recorder_state.read().await.clone();
     let compression = state.media.compression_state.read().await.clone();
     let compression_queue = state.media.list_compression_queue().await;
-    let recordings = state.media.list_recordings();
-    let snapshots = list_snapshots(&state.snapshots_dir);
-    let chat_logs = list_chat_logs(&state.chat_logs_dir);
+
+    let media_for_list = state.media.clone();
+    let snaps_dir = state.snapshots_dir.clone();
+    let logs_dir = state.chat_logs_dir.clone();
+    let (recordings, snapshots, chat_logs) = tokio::task::spawn_blocking(move || {
+        (
+            media_for_list.list_recordings(),
+            list_snapshots(&snaps_dir),
+            list_chat_logs(&logs_dir),
+        )
+    })
+    .await
+    .unwrap_or_default();
+
     let chat_state = state.chat.state.read().await.clone();
     let chat_history: Vec<_> = {
         let h = state.chat.history.read().await;
@@ -849,7 +945,7 @@ async fn api_bootstrap(State(state): State<Arc<AppState>>) -> impl IntoResponse 
         "app_version": updater::APP_VERSION,
         "update": update_state,
         "config": config,
-        "hardware": state.media.hardware,
+        "hardware": hardware,
         "picarto": picarto,
         "recorder": recorder,
         "compression": compression,
@@ -866,7 +962,7 @@ async fn api_bootstrap(State(state): State<Arc<AppState>>) -> impl IntoResponse 
 }
 
 async fn api_hardware(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    Json(state.media.hardware.clone())
+    Json(state.media.hardware.read().await.clone())
 }
 
 async fn api_picarto_status(
@@ -1129,6 +1225,12 @@ async fn api_update_settings(
     if let Some(acu) = req.auto_check_update {
         cfg.auto_check_update = acu;
     }
+    if let Some(csc) = req.copy_snapshot_to_clipboard {
+        cfg.copy_snapshot_to_clipboard = csc;
+    }
+    if let Some(key) = req.zhipu_api_key {
+        cfg.zhipu_api_key = key.trim().to_string();
+    }
     if let Some(lang) = req.ui_lang {
         let norm = if lang.eq_ignore_ascii_case("en") { "en" } else { "zh" };
         cfg.ui_lang = norm.to_string();
@@ -1246,7 +1348,11 @@ async fn api_save_snapshot(
 }
 
 async fn api_list_snapshots(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    Json(list_snapshots(&state.snapshots_dir))
+    let dir = state.snapshots_dir.clone();
+    let list = tokio::task::spawn_blocking(move || list_snapshots(&dir))
+        .await
+        .unwrap_or_default();
+    Json(list)
 }
 
 async fn api_open_snapshots_dir(State(state): State<Arc<AppState>>) -> Response {
@@ -1385,6 +1491,7 @@ async fn api_record_start(State(state): State<Arc<AppState>>) -> Response {
         return err_resp(StatusCode::NOT_FOUND, "未解析到可用直播流地址");
     };
 
+    *state.manual_stopped_live_channel.write().await = None;
     match state
         .media
         .start_recording(channel, stream_url, comp_settings)
@@ -1396,8 +1503,14 @@ async fn api_record_start(State(state): State<Arc<AppState>>) -> Response {
 }
 
 async fn api_record_stop(State(state): State<Arc<AppState>>) -> Response {
+    let rec_ch = state.media.recorder_state.read().await.channel.clone();
     match state.media.stop_recording().await {
-        Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Ok(()) => {
+            if let Some(ch) = rec_ch {
+                *state.manual_stopped_live_channel.write().await = Some(ch);
+            }
+            Json(serde_json::json!({ "ok": true })).into_response()
+        }
         Err(e) => err_resp(StatusCode::CONFLICT, e.to_string()),
     }
 }
@@ -1443,7 +1556,11 @@ async fn api_compress_clear_queue(State(state): State<Arc<AppState>>) -> Respons
 }
 
 async fn api_list_recordings(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    Json(state.media.list_recordings())
+    let media = state.media.clone();
+    let list = tokio::task::spawn_blocking(move || media.list_recordings())
+        .await
+        .unwrap_or_default();
+    Json(list)
 }
 
 async fn api_open_recordings_dir(State(state): State<Arc<AppState>>) -> Response {
@@ -1685,7 +1802,11 @@ async fn api_export_chat_log(
 }
 
 async fn api_list_chat_logs(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    Json(list_chat_logs(&state.chat_logs_dir))
+    let dir = state.chat_logs_dir.clone();
+    let list = tokio::task::spawn_blocking(move || list_chat_logs(&dir))
+        .await
+        .unwrap_or_default();
+    Json(list)
 }
 
 async fn api_open_chat_logs_dir(State(state): State<Arc<AppState>>) -> Response {
@@ -1748,6 +1869,9 @@ async fn api_update_download(State(state): State<Arc<AppState>>) -> Response {
     if state.media.recorder_state.read().await.is_recording {
         return err_resp(StatusCode::CONFLICT, "RECORDING_ACTIVE");
     }
+    if state.media.is_compressing().await {
+        return err_resp(StatusCode::CONFLICT, "COMPRESSING_ACTIVE");
+    }
     match state.updater.download_update().await {
         Ok(snap) => Json(snap).into_response(),
         Err(e) => err_resp(StatusCode::BAD_GATEWAY, e.to_string()),
@@ -1762,6 +1886,9 @@ async fn api_update_cancel(State(state): State<Arc<AppState>>) -> impl IntoRespo
 async fn api_update_apply(State(state): State<Arc<AppState>>) -> Response {
     if state.media.recorder_state.read().await.is_recording {
         return err_resp(StatusCode::CONFLICT, "RECORDING_ACTIVE");
+    }
+    if state.media.is_compressing().await {
+        return err_resp(StatusCode::CONFLICT, "COMPRESSING_ACTIVE");
     }
     match state.updater.spawn_apply_and_exit().await {
         Ok(()) => {
@@ -1786,6 +1913,49 @@ async fn api_chat_send(
         Err(e) => {
             log_warn!("API /api/chat/send failed: {}", e);
             err_resp(StatusCode::BAD_REQUEST, e.to_string())
+        }
+    }
+}
+
+async fn api_chat_translate(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<TranslateChatReq>,
+) -> Response {
+    let (cfg_key, cfg_lang) = {
+        let cfg = state.config.read().await;
+        (cfg.zhipu_api_key.clone(), cfg.ui_lang.clone())
+    };
+    let api_key = req
+        .api_key
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_key);
+    let target_lang = req
+        .target_lang
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_lang);
+    match state.translator.translate(&api_key, &req.text, &target_lang).await {
+        Ok((translated, cached)) => Json(serde_json::json!({
+            "ok": true,
+            "translated": translated,
+            "cached": cached,
+            "model": translator::ZHIPU_MODEL,
+            "target_lang": target_lang
+        }))
+        .into_response(),
+        Err(e) => {
+            let code = e.to_string();
+            let status = if code == "ZHIPU_API_KEY_EMPTY" {
+                StatusCode::BAD_REQUEST
+            } else if code == "ZHIPU_RATE_LIMIT" {
+                StatusCode::TOO_MANY_REQUESTS
+            } else if code == "ZHIPU_AUTH_FAILED" {
+                StatusCode::UNAUTHORIZED
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            err_resp(status, code)
         }
     }
 }

@@ -74,6 +74,8 @@ pub struct AppConfig {
     pub host_msg_sound: bool,
     pub weak_network_mode: bool,
     pub auto_check_update: bool,
+    pub copy_snapshot_to_clipboard: bool,
+    pub zhipu_api_key: String,
     pub ui_lang: String,
     pub compression: CompressionSettings,
 }
@@ -92,6 +94,8 @@ struct PersistedConfig {
     host_msg_sound: bool,
     weak_network_mode: bool,
     auto_check_update: bool,
+    copy_snapshot_to_clipboard: bool,
+    zhipu_api_key: String,
     ui_lang: String,
     compression: CompressionSettings,
 }
@@ -110,6 +114,8 @@ impl Default for PersistedConfig {
             host_msg_sound: true,
             weak_network_mode: true,
             auto_check_update: true,
+            copy_snapshot_to_clipboard: true,
+            zhipu_api_key: String::new(),
             ui_lang: "zh".to_string(),
             compression: CompressionSettings::default(),
         }
@@ -139,6 +145,8 @@ impl Default for AppConfig {
             host_msg_sound: true,
             weak_network_mode: true,
             auto_check_update: true,
+            copy_snapshot_to_clipboard: true,
+            zhipu_api_key: String::new(),
             ui_lang: "zh".to_string(),
             compression: CompressionSettings::default(),
         }
@@ -174,6 +182,8 @@ impl AppConfig {
                         cfg.host_msg_sound = p.host_msg_sound;
                         cfg.weak_network_mode = p.weak_network_mode;
                         cfg.auto_check_update = p.auto_check_update;
+                        cfg.copy_snapshot_to_clipboard = p.copy_snapshot_to_clipboard;
+                        cfg.zhipu_api_key = p.zhipu_api_key.trim().to_string();
                         cfg.ui_lang = if p.ui_lang.eq_ignore_ascii_case("en") {
                             "en".to_string()
                         } else {
@@ -208,6 +218,8 @@ impl AppConfig {
             host_msg_sound: self.host_msg_sound,
             weak_network_mode: self.weak_network_mode,
             auto_check_update: self.auto_check_update,
+            copy_snapshot_to_clipboard: self.copy_snapshot_to_clipboard,
+            zhipu_api_key: self.zhipu_api_key.trim().to_string(),
             ui_lang: if self.ui_lang.eq_ignore_ascii_case("en") {
                 "en".to_string()
             } else {
@@ -258,6 +270,8 @@ mod tests {
         cfg.host_msg_sound = false;
         cfg.weak_network_mode = false;
         cfg.auto_check_update = false;
+        cfg.copy_snapshot_to_clipboard = false;
+        cfg.zhipu_api_key = "test_key_placeholder.secret".into();
         cfg.ui_lang = "en".into();
         cfg.compression.backend = EncodeBackendMode::Cpu;
         cfg.compression.codec = VideoCodec::Hevc;
@@ -276,6 +290,8 @@ mod tests {
         assert!(!loaded.host_msg_sound);
         assert!(!loaded.weak_network_mode);
         assert!(!loaded.auto_check_update);
+        assert!(!loaded.copy_snapshot_to_clipboard);
+        assert_eq!(loaded.zhipu_api_key, "test_key_placeholder.secret");
         assert_eq!(loaded.ui_lang, "en");
         assert_eq!(loaded.compression, cfg.compression);
         assert_eq!(loaded.recordings_dir, dir.join("recordings"));
@@ -297,6 +313,8 @@ mod tests {
         assert!(loaded.host_msg_sound);
         assert!(loaded.weak_network_mode);
         assert!(loaded.auto_check_update);
+        assert!(loaded.copy_snapshot_to_clipboard);
+        assert!(loaded.zhipu_api_key.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -311,6 +329,7 @@ mod tests {
         let loaded = AppConfig::load_from_dir(&dir);
         assert_eq!(loaded.picarto_channel, "TestCh");
         assert!(!loaded.auto_check_update);
+        assert!(loaded.copy_snapshot_to_clipboard);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

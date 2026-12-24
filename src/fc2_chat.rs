@@ -11,7 +11,7 @@ use tokio::sync::{broadcast, mpsc, RwLock};
 use tokio::time::{interval, sleep, Duration, Instant};
 use tokio_tungstenite::tungstenite::{self, Message};
 
-use crate::proxy::connect_ws_with_proxy;
+use crate::proxy::{connect_ws_with_proxy, DynamicProxy};
 use crate::util::{next_id, now_hms, now_ymd, now_ymd_dash, unix_secs_to_local_hms};
 
 const MAX_HISTORY: usize = 2000;
@@ -75,7 +75,7 @@ impl Fc2ChatHandle {
         http: Client,
         domain: String,
         room_id: String,
-        proxy_url: Option<String>,
+        proxy: DynamicProxy,
         chat_logs_dir: PathBuf,
         auto_save_chat: Arc<AtomicBool>,
         event_tx: broadcast::Sender<serde_json::Value>,
@@ -103,7 +103,7 @@ impl Fc2ChatHandle {
                 http,
                 domain,
                 room_id,
-                proxy_url,
+                proxy,
                 chat_logs_dir,
                 auto_save_task,
                 st,
@@ -659,7 +659,7 @@ async fn run_chat_supervisor(
     http: Client,
     mut domain: String,
     mut room_id: String,
-    proxy_url: Option<String>,
+    proxy: DynamicProxy,
     chat_logs_dir: PathBuf,
     auto_save_chat: Arc<AtomicBool>,
     state: Arc<RwLock<Fc2ChatState>>,
@@ -776,11 +776,12 @@ async fn run_chat_supervisor(
         let ws_url = format!("{}?control_token={}", ws_base, urlencoding::encode(&token));
         log_info!("Connecting FC2 chat WebSocket for room {}", room_id);
 
+        let cur_proxy = proxy.get();
         let ws_stream = match connect_ws_with_proxy(
             &ws_url,
             domain.trim_end_matches('/'),
             UA,
-            proxy_url.as_deref(),
+            cur_proxy.as_deref(),
         )
         .await
         {

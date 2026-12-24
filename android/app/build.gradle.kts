@@ -1,7 +1,28 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+
+fun propOrEnv(name: String): String =
+    (System.getenv(name) ?: localProps.getProperty(name) ?: "").trim()
+
+val ksPath = propOrEnv("TAKEDA_KEYSTORE_PATH").ifBlank { "../takedalive-release.jks" }
+val ksFile = file(ksPath)
+val ksPass = propOrEnv("TAKEDA_KEYSTORE_PASS")
+val ksAlias = propOrEnv("TAKEDA_KEY_ALIAS")
+val ksKeyPass = propOrEnv("TAKEDA_KEY_PASS")
+val hasReleaseSigning = ksFile.isFile && ksPass.isNotEmpty() && ksAlias.isNotEmpty() && ksKeyPass.isNotEmpty()
+
+val isPublicRelease = (project.findProperty("TAKEDA_PUBLIC_RELEASE")?.toString()?.equals("true", ignoreCase = true) == true)
+val localZhipuKey = if (isPublicRelease) "" else propOrEnv("TAKEDA_LOCAL_ZHIPU_KEY")
+val escapedZhipuKey = localZhipuKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.takedalive.app"
@@ -11,18 +32,21 @@ android {
         applicationId = "com.takedalive.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
 
         resourceConfigurations += listOf("en", "zh")
+        buildConfigField("String", "DEFAULT_ZHIPU_API_KEY", "\"$escapedZhipuKey\"")
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file("../takedalive-release.jks")
-            storePassword = System.getenv("TAKEDA_KEYSTORE_PASS") ?: "TakedaLive2026!"
-            keyAlias = System.getenv("TAKEDA_KEY_ALIAS") ?: "takedalive"
-            keyPassword = System.getenv("TAKEDA_KEY_PASS") ?: "TakedaLive2026!"
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = ksFile
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
+            }
         }
     }
 
@@ -30,7 +54,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

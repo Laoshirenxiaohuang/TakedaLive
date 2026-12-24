@@ -1,6 +1,6 @@
 [package]
 name = "takedalive"
-version = "1.1.1"
+version = "1.2.0"
 edition = "2021"
 description = "Picarto livestream player, recorder, GPU/CPU high-quality MP4 compressor, and FC2 anonymous chatroom client"
 
@@ -11,7 +11,7 @@ tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
 native-tls = "0.2"
 tokio-native-tls = "0.3"
 futures-util = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls", "socks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"

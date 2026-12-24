@@ -126,4 +126,35 @@
     <string name="settings_section_channels">Channels &amp; Chatroom</string>
     <string name="settings_section_features">Playback, Chat &amp; Alerts</string>
     <string name="settings_section_appearance">Appearance &amp; Language</string>
+
+    <string name="chat_host_only">Host Only</string>
+    <string name="chat_host_only_on">Host-only filter: ON</string>
+    <string name="chat_host_only_off">Host-only filter: OFF</string>
+    <string name="chat_translate">Translate</string>
+    <string name="chat_translating">Translating…</string>
+    <string name="chat_tr_no_key">Set Zhipu API key in Settings</string>
+    <string name="chat_tr_rate_limit">API busy / rate-limited, retry shortly</string>
+    <string name="chat_tr_auth">Invalid Zhipu API key</string>
+    <string name="chat_tr_failed">Translation failed: %1$s</string>
+    <string name="canvas_flip">Flip</string>
+    <string name="canvas_rotate">Rotate</string>
+    <string name="danmaku_toggle">Danmaku</string>
+    <string name="danmaku_on">Landscape danmaku: ON</string>
+    <string name="danmaku_off">Landscape danmaku: OFF</string>
+    <string name="player_lock">Lock Controls</string>
+    <string name="player_locked">Screen locked</string>
+    <string name="player_unlocked">Screen unlocked</string>
+    <string name="osd_brightness">Brightness %1$d%%</string>
+    <string name="osd_volume">Volume %1$d%%</string>
+    <string name="osd_paused">Paused</string>
+    <string name="osd_playing">Playing</string>
+    <string name="settings_danmaku">Landscape floating danmaku</string>
+    <string name="settings_danmaku_desc">Show latest 3 chat messages at bottom-left in fullscreen</string>
+    <string name="settings_bg_audio">Continue audio in background</string>
+    <string name="settings_bg_audio_desc">Disable to auto-pause stream when leaving the app</string>
+    <string name="settings_poll_interval">Offline check interval</string>
+    <string name="settings_tr_title">Chat Translate (GLM-4.7-Flash)</string>
+    <string name="settings_tr_desc">Translate messages into the active UI language (ZH/EN)</string>
+    <string name="settings_tr_hint">Enter Zhipu API Key</string>
+    <string name="toast_tr_key_saved">Translator API key saved</string>
 </resources>

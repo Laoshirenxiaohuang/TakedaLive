@@ -44,6 +44,8 @@ class LiveMonitorService : Service() {
     private var pollJob: Job? = null
     private var lastChannel: String = ""
     private var wasLive: Boolean? = null
+    private var lastNotifTitle: String = ""
+    private var lastNotifText: String = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -95,32 +97,39 @@ class LiveMonitorService : Service() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
             while (isActive) {
-                checkOnce()
-                delay(15_000L)
+                val isLiveNow = checkOnce()
+                val waitSec = if (isLiveNow) 15 else prefs.monitorIntervalSec
+                delay(waitSec * 1000L)
             }
         }
     }
 
-    private suspend fun checkOnce() {
+    private suspend fun checkOnce(): Boolean {
         val ch = prefs.picartoChannel
         if (ch != lastChannel) {
             lastChannel = ch
             wasLive = null
         }
-        val status = runCatching { PicartoApi.fetchStatus(ch) }.getOrNull() ?: return
+        val status = runCatching { PicartoApi.fetchStatus(ch) }.getOrNull() ?: return wasLive == true
         val isLive = status.online || status.streaming
         LiveMonitorRepository.update(status)
 
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID_MONITOR, buildMonitorNotification(status))
+        val (title, text) = formatMonitorText(status)
+        if (title != lastNotifTitle || text != lastNotifText) {
+            lastNotifTitle = title
+            lastNotifText = text
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID_MONITOR, buildMonitorNotification(title, text))
+        }
 
         if (wasLive == false && isLive && prefs.notifyOnLive) {
             postLiveAlert(status)
         }
         wasLive = isLive
+        return isLive
     }
 
-    private fun buildMonitorNotification(status: PicartoStatus?): Notification {
+    private fun formatMonitorText(status: PicartoStatus?): Pair<String, String> {
         val isEn = prefs.uiLang == "en"
         val ch = prefs.picartoChannel
         val isLive = status?.let { it.online || it.streaming } == true
@@ -129,14 +138,24 @@ class LiveMonitorService : Service() {
         } else {
             if (isEn) "TakedaLive · Watching $ch" else "TakedaLive · 后台蹲播: $ch"
         }
+        val intervalSec = prefs.monitorIntervalSec
         val text = if (isLive) {
             val v = status?.viewers ?: 0L
             if (isEn) "$v viewers · ${status?.title.orEmpty()}"
             else "$v 观看 · ${status?.title.orEmpty()}"
         } else {
-            if (isEn) "Checking every 15s for live status"
-            else "每 15 秒自动检测开播状态"
+            if (isEn) "Checking every ${intervalSec}s for live status"
+            else "每 $intervalSec 秒自动检测开播状态"
         }
+        return title to text
+    }
+
+    private fun buildMonitorNotification(status: PicartoStatus?): Notification {
+        val (title, text) = formatMonitorText(status)
+        return buildMonitorNotification(title, text)
+    }
+
+    private fun buildMonitorNotification(title: String, text: String): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
             0,

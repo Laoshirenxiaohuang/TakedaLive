@@ -2,6 +2,7 @@ package com.takedalive.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.takedalive.app.BuildConfig
 
 class AppPrefs(context: Context) {
     private val prefs: SharedPreferences =
@@ -47,6 +48,31 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATE, value).apply()
 
+    var landscapeDanmaku: Boolean
+        get() = prefs.getBoolean(KEY_LANDSCAPE_DANMAKU, true)
+        set(value) = prefs.edit().putBoolean(KEY_LANDSCAPE_DANMAKU, value).apply()
+
+    var backgroundAudio: Boolean
+        get() = prefs.getBoolean(KEY_BACKGROUND_AUDIO, false)
+        set(value) = prefs.edit().putBoolean(KEY_BACKGROUND_AUDIO, value).apply()
+
+    var monitorIntervalSec: Int
+        get() = when (val v = prefs.getInt(KEY_MONITOR_INTERVAL_SEC, 15)) {
+            30, 60 -> v
+            else -> 15
+        }
+        set(value) {
+            val norm = if (value == 30 || value == 60) value else 15
+            prefs.edit().putInt(KEY_MONITOR_INTERVAL_SEC, norm).apply()
+        }
+
+    var zhipuApiKey: String
+        get() {
+            val saved = prefs.getString(KEY_ZHIPU_API_KEY, null)
+            return if (saved != null) saved.trim() else BuildConfig.DEFAULT_ZHIPU_API_KEY
+        }
+        set(value) = prefs.edit().putString(KEY_ZHIPU_API_KEY, value.trim()).apply()
+
     var themeMode: String
         get() = if (prefs.getString(KEY_THEME_MODE, "light") == "dark") "dark" else "light"
         set(value) {
@@ -79,6 +105,10 @@ class AppPrefs(context: Context) {
         private const val KEY_HOST_MSG_SOUND = "host_msg_sound"
         private const val KEY_WEAK_NETWORK_MODE = "weak_network_mode"
         private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
+        private const val KEY_LANDSCAPE_DANMAKU = "landscape_danmaku"
+        private const val KEY_BACKGROUND_AUDIO = "background_audio"
+        private const val KEY_MONITOR_INTERVAL_SEC = "monitor_interval_sec"
+        private const val KEY_ZHIPU_API_KEY = "zhipu_api_key"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_UI_LANG = "ui_lang"
         private const val KEY_CHAT_ANON = "chat_anonymous"

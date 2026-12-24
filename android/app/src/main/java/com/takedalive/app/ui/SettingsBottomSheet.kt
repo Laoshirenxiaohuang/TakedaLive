@@ -20,6 +20,7 @@ import com.takedalive.app.R
 import com.takedalive.app.data.AppPrefs
 import com.takedalive.app.net.AppUpdater
 import com.takedalive.app.net.UpdateUiState
+import com.takedalive.app.net.ZhipuTranslator
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -34,6 +35,9 @@ interface SettingsHost {
     fun onMonitorChanged(enabled: Boolean)
     fun onNotifyChanged(enabled: Boolean)
     fun onTestAlert()
+    fun onLandscapeDanmakuChanged(enabled: Boolean)
+    fun onBackgroundAudioChanged(enabled: Boolean)
+    fun onMonitorIntervalChanged(sec: Int)
     fun onThemeChanged(mode: String)
     fun onLangChanged(lang: String)
     fun onCheckUpdate()
@@ -113,17 +117,71 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
         val swWeakNet = view.findViewById<MaterialSwitch>(R.id.swWeakNetMode)
         val swBg = view.findViewById<MaterialSwitch>(R.id.swBgMonitor)
         val swNotify = view.findViewById<MaterialSwitch>(R.id.swNotifyLive)
+        val swDanmaku = view.findViewById<MaterialSwitch>(R.id.swLandscapeDanmaku)
+        val swBgAudio = view.findViewById<MaterialSwitch>(R.id.swBgAudio)
         swAutoSave.isChecked = prefs.autoSaveChat
         swHostSound.isChecked = prefs.hostMsgSound
         swWeakNet.isChecked = prefs.weakNetworkMode
         swBg.isChecked = prefs.backgroundMonitor
         swNotify.isChecked = prefs.notifyOnLive
+        swDanmaku.isChecked = prefs.landscapeDanmaku
+        swBgAudio.isChecked = prefs.backgroundAudio
 
         swAutoSave.setOnCheckedChangeListener { _, checked -> host.onAutoSaveChanged(checked) }
         swHostSound.setOnCheckedChangeListener { _, checked -> host.onHostSoundChanged(checked) }
         swWeakNet.setOnCheckedChangeListener { _, checked -> host.onWeakNetChanged(checked) }
         swBg.setOnCheckedChangeListener { _, checked -> host.onMonitorChanged(checked) }
         swNotify.setOnCheckedChangeListener { _, checked -> host.onNotifyChanged(checked) }
+        swDanmaku.setOnCheckedChangeListener { _, checked -> host.onLandscapeDanmakuChanged(checked) }
+        swBgAudio.setOnCheckedChangeListener { _, checked -> host.onBackgroundAudioChanged(checked) }
+
+        val btnPoll15 = view.findViewById<TextView>(R.id.btnPoll15)
+        val btnPoll30 = view.findViewById<TextView>(R.id.btnPoll30)
+        val btnPoll60 = view.findViewById<TextView>(R.id.btnPoll60)
+        fun applyPollSeg(sec: Int) {
+            val ctx = context ?: return
+            listOf(15 to btnPoll15, 30 to btnPoll30, 60 to btnPoll60).forEach { (v, tv) ->
+                if (v == sec) {
+                    tv.setBackgroundResource(R.drawable.bg_seg_active)
+                    tv.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                } else {
+                    tv.background = null
+                    tv.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                }
+            }
+        }
+        applyPollSeg(prefs.monitorIntervalSec)
+        btnPoll15.setOnClickListener { applyPollSeg(15); host.onMonitorIntervalChanged(15) }
+        btnPoll30.setOnClickListener { applyPollSeg(30); host.onMonitorIntervalChanged(30) }
+        btnPoll60.setOnClickListener { applyPollSeg(60); host.onMonitorIntervalChanged(60) }
+
+        val etZhipuKey = view.findViewById<EditText>(R.id.etZhipuKey)
+        val tvZhipuTestOut = view.findViewById<TextView>(R.id.tvZhipuTestOut)
+        etZhipuKey.setText(prefs.zhipuApiKey)
+        view.findViewById<MaterialButton>(R.id.btnSaveZhipuKey).setOnClickListener {
+            prefs.zhipuApiKey = etZhipuKey.text.toString().trim()
+            Toast.makeText(requireContext(), R.string.toast_tr_key_saved, Toast.LENGTH_SHORT).show()
+        }
+        view.findViewById<MaterialButton>(R.id.btnTestZhipu).setOnClickListener {
+            val key = etZhipuKey.text.toString().trim().ifBlank { prefs.zhipuApiKey }
+            tvZhipuTestOut.visibility = View.VISIBLE
+            tvZhipuTestOut.text = getString(R.string.chat_translating)
+            viewLifecycleOwner.lifecycleScope.launch {
+                val res = ZhipuTranslator.translate(key, "こんにちは、今日はラクガキ作業です。", prefs.uiLang)
+                if (!isAdded) return@launch
+                res.onSuccess { tr ->
+                    tvZhipuTestOut.text = tr
+                }.onFailure { err ->
+                    val raw = err.message.orEmpty()
+                    tvZhipuTestOut.text = when {
+                        raw.contains("ZHIPU_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
+                        raw.contains("ZHIPU_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
+                        raw.contains("ZHIPU_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+                        else -> getString(R.string.chat_tr_failed, raw)
+                    }
+                }
+            }
+        }
 
         view.findViewById<MaterialButton>(R.id.btnTestHostSound).setOnClickListener { host.onTestHostSound() }
         view.findViewById<MaterialButton>(R.id.btnTestAlert).setOnClickListener {

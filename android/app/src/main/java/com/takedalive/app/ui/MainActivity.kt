@@ -9,17 +9,26 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -50,6 +59,7 @@ import com.takedalive.app.R
 import com.takedalive.app.data.AppPrefs
 import com.takedalive.app.databinding.ActivityMainBinding
 import com.takedalive.app.net.AppUpdater
+import com.takedalive.app.net.ChatMessage
 import com.takedalive.app.net.Fc2ChatClient
 import com.takedalive.app.net.Fc2ChatState
 import com.takedalive.app.net.HttpClients
@@ -57,16 +67,20 @@ import com.takedalive.app.net.InstallResult
 import com.takedalive.app.net.PicartoApi
 import com.takedalive.app.net.PicartoStatus
 import com.takedalive.app.net.UpdateUiState
+import com.takedalive.app.net.ZhipuTranslator
 import com.takedalive.app.service.LiveMonitorRepository
 import com.takedalive.app.service.LiveMonitorService
 import com.takedalive.app.storage.ChatLogStore
 import com.takedalive.app.storage.SnapshotStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
@@ -74,7 +88,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private lateinit var prefs: AppPrefs
     private lateinit var chatLogStore: ChatLogStore
     private lateinit var chatClient: Fc2ChatClient
-    private val chatAdapter = ChatAdapter()
+    private val chatAdapter = ChatAdapter { msg -> translateChatMessage(msg) }
 
     override val appPrefs: AppPrefs
         get() = prefs
@@ -100,6 +114,41 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private var noticeExpanded = false
     private var playerRetryCount = 0
     private var chatHistorySeeded = false
+    private var hostOnlyFilter = false
+    private var allChatMessages: List<ChatMessage> = emptyList()
+    private var canvasFlipH = false
+    private var canvasRotateDeg = 0
+    private var canvasScale = 1f
+    private var canvasTransX = 0f
+    private var canvasTransY = 0f
+    private var isPlayerLocked = false
+    private var isLandscapeUi = false
+    private var pausedByBackground = false
+    private var fgPollJob: Job? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var initialNetworkSeen = false
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (!initialNetworkSeen) {
+                initialNetworkSeen = true
+                return
+            }
+            mainHandler.post {
+                if (isDestroyed) return@post
+                if (chatClient.state.value.status != "connected") {
+                    chatClient.reconnect()
+                }
+                playerRetryCount = 0
+                refreshPicartoNow()
+            }
+        }
+    }
+    private val osdHideRunnable = Runnable {
+        binding.tvGestureOsd.animate().alpha(0f).setDuration(180).withEndAction {
+            binding.tvGestureOsd.visibility = View.GONE
+            binding.tvGestureOsd.alpha = 1f
+        }.start()
+    }
     private val seenChatIds = HashSet<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val retryRunnable = Runnable {
@@ -164,8 +213,10 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         }
 
         setupPlayer()
+        setupPlayerGestures()
         setupUi()
         observeFlows()
+        registerNetworkCallback()
         updateLayoutForOrientation(resources.configuration.orientation)
 
         chatClient.start()
@@ -251,7 +302,10 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         renderQuickThemeIcon()
         renderModeSegmented()
         renderWeakNetChip()
+        renderHostOnlyBtn()
         renderHostSoundBtn()
+        renderDanmakuHudBtn()
+        renderLockHudBtn()
         renderAnonChip()
 
         binding.etRoomId.setText(prefs.fc2RoomId)
@@ -309,10 +363,40 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             if (p != null && (p.online || p.streaming)) playCurrentStream(p)
             else refreshPicartoNow()
         }
+        binding.btnCanvasFlip.setOnClickListener {
+            canvasFlipH = !canvasFlipH
+            applyCanvasTransform()
+        }
+        binding.btnCanvasRotate.setOnClickListener {
+            canvasRotateDeg = (canvasRotateDeg + 90) % 360
+            applyCanvasTransform()
+        }
+        binding.btnCanvasReset.setOnClickListener {
+            resetCanvasTransform()
+        }
 
         // HUD controls
         binding.btnHudLiveSync.setOnClickListener { syncToLiveEdge() }
         binding.btnHudShot.setOnClickListener { takeSnapshot() }
+        binding.btnHudDanmaku.setOnClickListener {
+            val next = !prefs.landscapeDanmaku
+            prefs.landscapeDanmaku = next
+            renderDanmakuHudBtn()
+            if (!next) {
+                binding.danmakuOverlay.removeAllViews()
+                binding.danmakuOverlay.visibility = View.GONE
+            } else if (isLandscapeUi) {
+                binding.danmakuOverlay.visibility = View.VISIBLE
+            }
+            Toast.makeText(this, if (next) R.string.danmaku_on else R.string.danmaku_off, Toast.LENGTH_SHORT).show()
+        }
+        binding.btnHudLock.setOnClickListener {
+            isPlayerLocked = !isPlayerLocked
+            renderLockHudBtn()
+            binding.playerView.useController = !isPlayerLocked
+            if (isPlayerLocked) binding.playerView.hideController()
+            showGestureOsd(getString(if (isPlayerLocked) R.string.player_locked else R.string.player_unlocked))
+        }
         binding.btnHudPip.setOnClickListener { enterPipMode() }
         binding.btnHudFullscreen.setOnClickListener { toggleFullscreen() }
 
@@ -353,6 +437,16 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         }
         binding.swAutoSaveDrawer.setOnCheckedChangeListener { _, checked ->
             prefs.autoSaveChat = checked
+        }
+        binding.btnHostOnly.setOnClickListener {
+            hostOnlyFilter = !hostOnlyFilter
+            renderHostOnlyBtn()
+            applyChatFilterAndSubmit()
+            Toast.makeText(
+                this,
+                if (hostOnlyFilter) R.string.chat_host_only_on else R.string.chat_host_only_off,
+                Toast.LENGTH_SHORT
+            ).show()
         }
         binding.btnHostSound.setOnClickListener {
             val next = !prefs.hostMsgSound
@@ -425,6 +519,41 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         )
     }
 
+    private fun renderHostOnlyBtn() {
+        binding.btnHostOnly.isSelected = hostOnlyFilter
+        binding.btnHostOnly.setColorFilter(
+            ContextCompat.getColor(this, if (hostOnlyFilter) R.color.accent_ink else R.color.text_secondary)
+        )
+    }
+
+    private fun renderDanmakuHudBtn() {
+        val on = prefs.landscapeDanmaku
+        binding.btnHudDanmaku.alpha = if (on) 1.0f else 0.45f
+    }
+
+    private fun renderLockHudBtn() {
+        binding.btnHudLock.setImageResource(if (isPlayerLocked) R.drawable.ic_lock else R.drawable.ic_unlock)
+        val otherVis = if (isPlayerLocked) View.GONE else View.VISIBLE
+        if (isPlayerLocked) {
+            binding.tvHudRes.visibility = View.GONE
+            binding.tvHudBuf.visibility = View.GONE
+            binding.btnHudLiveSync.visibility = View.GONE
+            binding.btnHudShot.visibility = View.GONE
+            binding.btnHudDanmaku.visibility = View.GONE
+            binding.btnHudPip.visibility = View.GONE
+            binding.btnHudFullscreen.visibility = View.GONE
+        } else {
+            val hasRes = binding.tvHudRes.text.isNotBlank()
+            binding.tvHudRes.visibility = if (hasRes) View.VISIBLE else View.GONE
+            binding.tvHudBuf.visibility = otherVis
+            binding.btnHudLiveSync.visibility = otherVis
+            binding.btnHudShot.visibility = otherVis
+            binding.btnHudDanmaku.visibility = if (isLandscapeUi) View.VISIBLE else View.GONE
+            binding.btnHudPip.visibility = otherVis
+            binding.btnHudFullscreen.visibility = otherVis
+        }
+    }
+
     private fun renderHostSoundBtn() {
         val on = prefs.hostMsgSound
         binding.btnHostSound.setImageResource(if (on) R.drawable.ic_volume_on else R.drawable.ic_volume_off)
@@ -489,14 +618,43 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
     override fun onMonitorChanged(enabled: Boolean) {
         prefs.backgroundMonitor = enabled
-        if (enabled) ensureNotifPermissionAndStartMonitor()
-        else LiveMonitorService.stop(this)
+        if (enabled) {
+            fgPollJob?.cancel()
+            fgPollJob = null
+            ensureNotifPermissionAndStartMonitor()
+        } else {
+            LiveMonitorService.stop(this)
+            startForegroundPollIfNeeded()
+        }
     }
 
     override fun onNotifyChanged(enabled: Boolean) {
         prefs.notifyOnLive = enabled
         if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotificationPermissionIfNeeded()
+        }
+    }
+
+    override fun onLandscapeDanmakuChanged(enabled: Boolean) {
+        prefs.landscapeDanmaku = enabled
+        renderDanmakuHudBtn()
+        if (!enabled) {
+            binding.danmakuOverlay.removeAllViews()
+            binding.danmakuOverlay.visibility = View.GONE
+        } else if (isLandscapeUi && !isInPictureInPictureMode) {
+            binding.danmakuOverlay.visibility = View.VISIBLE
+        }
+    }
+
+    override fun onBackgroundAudioChanged(enabled: Boolean) {
+        prefs.backgroundAudio = enabled
+    }
+
+    override fun onMonitorIntervalChanged(sec: Int) {
+        prefs.monitorIntervalSec = sec
+        if (prefs.backgroundMonitor) {
+            LiveMonitorService.stop(this)
+            LiveMonitorService.start(this)
         }
     }
 
@@ -624,6 +782,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         lifecycleScope.launch {
             chatClient.messages.collect { list ->
                 val hostName = chatClient.state.value.hostName
+                allChatMessages = list
                 if (!chatHistorySeeded) {
                     if (list.isNotEmpty()) {
                         list.forEach { seenChatIds.add(it.id) }
@@ -633,18 +792,267 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
                     var shouldChime = false
                     for (m in list) {
                         if (seenChatIds.add(m.id)) {
-                            if (prefs.hostMsgSound && Fc2ChatClient.isHostMessage(m, hostName)) {
+                            val isHost = Fc2ChatClient.isHostMessage(m, hostName)
+                            if (prefs.hostMsgSound && isHost) {
                                 shouldChime = true
+                            }
+                            if (!m.isSystem) {
+                                maybeShowDanmaku(m, isHost)
                             }
                         }
                     }
                     if (shouldChime) HostChimePlayer.play(force = false)
                 }
-                val tail = if (list.size > 300) list.takeLast(300) else list
-                chatAdapter.submitList(tail) {
-                    if (chatAutoScroll && tail.isNotEmpty()) {
-                        binding.rvChat.scrollToPosition(tail.size - 1)
+                applyChatFilterAndSubmit()
+            }
+        }
+    }
+
+    private fun applyChatFilterAndSubmit() {
+        val hostName = chatClient.state.value.hostName
+        val filtered = if (hostOnlyFilter) {
+            allChatMessages.filter { Fc2ChatClient.isHostMessage(it, hostName) || it.sysCode == "admin_notice" }
+        } else {
+            allChatMessages
+        }
+        val tail = if (filtered.size > 300) filtered.takeLast(300) else filtered
+        chatAdapter.submitList(tail) {
+            if (chatAutoScroll && tail.isNotEmpty()) {
+                binding.rvChat.scrollToPosition(tail.size - 1)
+            }
+        }
+    }
+
+    private fun translateChatMessage(msg: ChatMessage) {
+        val cur = chatAdapter.getTranslationState(msg.id)
+        if (cur is MsgTranslation.Done) {
+            chatAdapter.setTranslationState(msg.id, null)
+            return
+        }
+        if (cur is MsgTranslation.Loading) return
+        chatAdapter.setTranslationState(msg.id, MsgTranslation.Loading)
+        val lang = prefs.uiLang
+        val key = prefs.zhipuApiKey
+        lifecycleScope.launch {
+            val res = ZhipuTranslator.translate(key, msg.text, lang)
+            res.onSuccess { tr ->
+                chatAdapter.setTranslationState(msg.id, MsgTranslation.Done(tr))
+            }.onFailure { err ->
+                val raw = err.message.orEmpty()
+                val text = when {
+                    raw.contains("ZHIPU_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
+                    raw.contains("ZHIPU_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
+                    raw.contains("ZHIPU_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+                    else -> getString(R.string.chat_tr_failed, raw)
+                }
+                chatAdapter.setTranslationState(msg.id, MsgTranslation.Error(text))
+            }
+        }
+    }
+
+    private fun maybeShowDanmaku(msg: ChatMessage, isHost: Boolean) {
+        if (!isLandscapeUi || isInPictureInPictureMode || !prefs.landscapeDanmaku) return
+        val overlay = binding.danmakuOverlay
+        overlay.visibility = View.VISIBLE
+        val dp = resources.displayMetrics.density
+        val tv = TextView(this).apply {
+            val prefix = if (isHost) "[${getString(R.string.chat_host_badge)}] " else if (!msg.anonymous && msg.userName.isNotBlank()) "${msg.userName}: " else ""
+            text = "$prefix${msg.text}"
+            textSize = 12f
+            setTextColor(if (isHost) Color.parseColor("#FEF08A") else Color.WHITE)
+            maxLines = 2
+            setBackgroundResource(R.drawable.bg_hud_pill)
+            setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+            alpha = 0f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (4 * dp).toInt() }
+        }
+        overlay.addView(tv)
+        while (overlay.childCount > 3) {
+            overlay.removeViewAt(0)
+        }
+        tv.animate().alpha(0.92f).setDuration(180).start()
+        mainHandler.postDelayed({
+            if (isDestroyed) return@postDelayed
+            tv.animate().alpha(0f).setDuration(300).withEndAction {
+                overlay.removeView(tv)
+            }.start()
+        }, 9000L)
+    }
+
+    private fun applyCanvasTransform() {
+        val tv = findTextureView(binding.playerView)
+        if (tv != null) {
+            tv.scaleX = if (canvasFlipH) -canvasScale else canvasScale
+            tv.scaleY = canvasScale
+            tv.rotation = canvasRotateDeg.toFloat()
+            tv.translationX = canvasTransX
+            tv.translationY = canvasTransY
+        }
+        val transformed = canvasFlipH || canvasRotateDeg != 0 || canvasScale > 1.02f
+        binding.btnCanvasReset.visibility = if (transformed) View.VISIBLE else View.GONE
+        if (transformed) {
+            val parts = mutableListOf(String.format(Locale.US, "%.1fx", canvasScale))
+            if (canvasRotateDeg != 0) parts.add("${canvasRotateDeg}°")
+            if (canvasFlipH) parts.add("H")
+            binding.btnCanvasReset.text = parts.joinToString(" · ")
+        }
+    }
+
+    private fun resetCanvasTransform() {
+        canvasFlipH = false
+        canvasRotateDeg = 0
+        canvasScale = 1f
+        canvasTransX = 0f
+        canvasTransY = 0f
+        applyCanvasTransform()
+    }
+
+    private fun showGestureOsd(label: String) {
+        mainHandler.removeCallbacks(osdHideRunnable)
+        binding.tvGestureOsd.text = label
+        binding.tvGestureOsd.alpha = 1f
+        binding.tvGestureOsd.visibility = View.VISIBLE
+        mainHandler.postDelayed(osdHideRunnable, 900L)
+    }
+
+    private fun setupPlayerGestures() {
+        val audioMgr = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (isPlayerLocked) return false
+                canvasScale = (canvasScale * detector.scaleFactor).coerceIn(1f, 4f)
+                if (canvasScale <= 1.02f) {
+                    canvasTransX = 0f
+                    canvasTransY = 0f
+                }
+                applyCanvasTransform()
+                showGestureOsd(String.format(Locale.US, "%.1fx", canvasScale))
+                return true
+            }
+        })
+
+        var dragMode = 0 // 0=none, 1=brightness, 2=volume, 3=pan
+        var startY = 0f
+        var startX = 0f
+        var startVal = 0f
+        var origPanX = 0f
+        var origPanY = 0f
+        val touchSlop = (12 * resources.displayMetrics.density)
+
+        val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (isPlayerLocked) return false
+                val exo = player ?: return false
+                exo.playWhenReady = !exo.playWhenReady
+                binding.playerView.hideController()
+                showGestureOsd(getString(if (exo.playWhenReady) R.string.osd_playing else R.string.osd_paused))
+                return true
+            }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (isPlayerLocked) {
+                    binding.playerHud.visibility = View.VISIBLE
+                    return true
+                }
+                return false
+            }
+        })
+
+        binding.playerView.setOnTouchListener { v, event ->
+            if (binding.offlineOverlay.visibility == View.VISIBLE) return@setOnTouchListener false
+            gestureDetector.onTouchEvent(event)
+            if (isPlayerLocked) return@setOnTouchListener true
+            scaleDetector.onTouchEvent(event)
+            if (scaleDetector.isInProgress) {
+                dragMode = 0
+                return@setOnTouchListener true
+            }
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.x
+                    startY = event.y
+                    dragMode = 0
+                    origPanX = canvasTransX
+                    origPanY = canvasTransY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount > 1) return@setOnTouchListener true
+                    val dx = event.x - startX
+                    val dy = event.y - startY
+                    if (dragMode == 0 && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        if (canvasScale > 1.05f) {
+                            dragMode = 3
+                        } else if (abs(dy) > abs(dx) * 1.3f) {
+                            if (startX < v.width / 2f) {
+                                dragMode = 1
+                                val curB = window.attributes.screenBrightness
+                                startVal = if (curB < 0f) 0.5f else curB
+                            } else {
+                                dragMode = 2
+                                startVal = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+                            }
+                        }
                     }
+                    when (dragMode) {
+                        1 -> {
+                            val delta = -dy / v.height.coerceAtLeast(1)
+                            val nextB = (startVal + delta).coerceIn(0.05f, 1.0f)
+                            window.attributes = window.attributes.apply { screenBrightness = nextB }
+                            showGestureOsd(getString(R.string.osd_brightness, (nextB * 100).toInt()))
+                            return@setOnTouchListener true
+                        }
+                        2 -> {
+                            val maxVol = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            val delta = (-dy / v.height.coerceAtLeast(1)) * maxVol
+                            val nextVol = (startVal + delta).toInt().coerceIn(0, maxVol)
+                            audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                            showGestureOsd(getString(R.string.osd_volume, (nextVol * 100) / maxVol))
+                            return@setOnTouchListener true
+                        }
+                        3 -> {
+                            val maxPan = (maxOf(v.width, v.height) * (canvasScale - 1f) * 0.55f)
+                            canvasTransX = (origPanX + dx).coerceIn(-maxPan, maxPan)
+                            canvasTransY = (origPanY + dy).coerceIn(-maxPan, maxPan)
+                            applyCanvasTransform()
+                            return@setOnTouchListener true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragMode != 0) {
+                        dragMode = 0
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            connectivityManager = cm
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, networkCallback)
+        }
+    }
+
+    private fun startForegroundPollIfNeeded() {
+        if (prefs.backgroundMonitor || fgPollJob?.isActive == true) return
+        fgPollJob = lifecycleScope.launch {
+            while (isActive && !prefs.backgroundMonitor) {
+                delay(15_000L)
+                val status = runCatching { PicartoApi.fetchStatus(prefs.picartoChannel) }.getOrNull()
+                if (status != null) {
+                    LiveMonitorRepository.update(status)
+                    renderPicarto(status)
                 }
             }
         }
@@ -862,11 +1270,23 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
     private fun updateLayoutForOrientation(orientation: Int) {
         val land = orientation == Configuration.ORIENTATION_LANDSCAPE
+        isLandscapeUi = land
         val chromeVis = if (land) View.GONE else View.VISIBLE
         binding.topBar.visibility = chromeVis
         binding.topBarDivider.visibility = chromeVis
         binding.streamerStrip.visibility = chromeVis
         binding.chatSection.visibility = chromeVis
+        binding.btnHudDanmaku.visibility = if (land) View.VISIBLE else View.GONE
+        binding.btnHudLock.visibility = if (land) View.VISIBLE else View.GONE
+        if (!land) {
+            isPlayerLocked = false
+            binding.playerView.useController = true
+            renderLockHudBtn()
+            binding.danmakuOverlay.removeAllViews()
+            binding.danmakuOverlay.visibility = View.GONE
+        } else if (prefs.landscapeDanmaku) {
+            binding.danmakuOverlay.visibility = View.VISIBLE
+        }
         updatePlayerCardLayout(land)
         renderUpdateBanner(AppUpdater.state.value)
     }
@@ -1007,16 +1427,36 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     override fun onStart() {
         super.onStart()
         mainHandler.post(hudRunnable)
+        startForegroundPollIfNeeded()
+        if (pausedByBackground) {
+            pausedByBackground = false
+            if (currentPicarto?.let { it.online || it.streaming } == true) {
+                player?.playWhenReady = true
+            }
+        }
     }
 
     override fun onStop() {
         mainHandler.removeCallbacks(hudRunnable)
+        fgPollJob?.cancel()
+        fgPollJob = null
+        if (!isInPictureInPictureMode && !isChangingConfigurations && !prefs.backgroundAudio) {
+            val exo = player
+            if (exo != null && exo.playWhenReady) {
+                pausedByBackground = true
+                exo.playWhenReady = false
+            }
+        }
         super.onStop()
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(hudRunnable)
         mainHandler.removeCallbacks(retryRunnable)
+        mainHandler.removeCallbacks(osdHideRunnable)
+        fgPollJob?.cancel()
+        runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+        HostChimePlayer.release()
         player?.release()
         player = null
         chatClient.shutdown()

@@ -2298,3 +2298,92 @@ a {
   .chat-dock { width: 100% !important; max-width: none; height: 520px; }
   .radio-grid-3, .radio-grid-2 { grid-template-columns: 1fr; }
 }
+
+/* v1.2.0: Canvas HUD, Host-Only Filter & GLM-4.7-Flash Chat Translation */
+.hud-btn.is-active {
+  background: rgba(14, 165, 233, 0.34);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+#btnCanvasReset {
+  min-width: 44px;
+  font-size: 12px;
+  justify-content: center;
+}
+#btnHostOnly.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: rgba(14, 165, 233, 0.35);
+}
+.chat-row-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.chat-row-content {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+.chat-tr-btn {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+.chat-row:hover .chat-tr-btn,
+.chat-tr-btn:focus-visible,
+.chat-tr-btn.is-active {
+  opacity: 1;
+}
+.chat-tr-btn:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: rgba(14, 165, 233, 0.25);
+}
+.chat-tr-btn.is-active {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.chat-tr-result {
+  display: none;
+  margin-top: 4px;
+  margin-left: 4px;
+  padding: 4px 8px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.chat-tr-result.show { display: block; }
+.chat-tr-result.is-loading { color: var(--text-secondary); }
+.chat-tr-result.is-error {
+  border-left-color: var(--danger);
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--danger);
+}
+.chat-filter-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.player-stage video {
+  transition: transform 0.12s ease-out;
+  transform-origin: center center;
+}
+
