@@ -28,6 +28,20 @@ object ChatTranslator {
             "Accurately render Japanese/Chinese drawing and streaming slang (e.g., ラクガキ=doodle/sketching, 配信=stream, お疲れ様=good work/thanks for streaming, 草/www=lol, 8888=applause, 神絵師=amazing artist, 初見=first-time viewer). " +
             "Preserve tone, emoticons, and names. Output only the translation with no explanations, prefixes, or surrounding quotes."
 
+    const val BUILTIN_PROMPT_JA =
+        "あなたは絵師のライブ配信チャットに詳しいリアルタイム翻訳エンジンです。入力されたコメント（中国語・英語など）を、" +
+            "日本の配信チャットで自然で簡潔な日本語に翻訳してください。丁寧で親しみやすいトーンと顔文字・人名を保ち、" +
+            "説明・前置き・余計な引用符を付けず翻訳文のみを出力してください。"
+
+    fun normalizeTargetLang(raw: String): String {
+        val lower = raw.trim().lowercase(Locale.US)
+        return when {
+            lower == "ja" || lower == "jp" -> "ja"
+            lower == "en" -> "en"
+            else -> "zh"
+        }
+    }
+
     private val cacheLock = Any()
     private val cache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
@@ -39,13 +53,13 @@ object ChatTranslator {
     }
 
     fun getCached(endpoint: String, model: String, targetLang: String, text: String): String? {
-        val lang = if (targetLang.equals("en", ignoreCase = true)) "en" else "zh"
+        val lang = normalizeTargetLang(targetLang)
         val key = "$endpoint|$model|$lang|${text.trim()}"
         synchronized(cacheLock) { return cache[key] }
     }
 
     fun putCached(endpoint: String, model: String, targetLang: String, text: String, translated: String) {
-        val lang = if (targetLang.equals("en", ignoreCase = true)) "en" else "zh"
+        val lang = normalizeTargetLang(targetLang)
         val key = "$endpoint|$model|$lang|${text.trim()}"
         synchronized(cacheLock) { cache[key] = translated }
     }
@@ -94,10 +108,10 @@ object ChatTranslator {
     }
 
     fun buildPayload(endpoint: String, model: String, text: String, targetLang: String): JSONObject {
-        val sysPrompt = if (targetLang.equals("en", ignoreCase = true)) {
-            BUILTIN_PROMPT_EN
-        } else {
-            BUILTIN_PROMPT_ZH
+        val sysPrompt = when (normalizeTargetLang(targetLang)) {
+            "ja" -> BUILTIN_PROMPT_JA
+            "en" -> BUILTIN_PROMPT_EN
+            else -> BUILTIN_PROMPT_ZH
         }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", sysPrompt))
@@ -189,7 +203,7 @@ object ChatTranslator {
         if (cleaned.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("TRANSLATE_EMPTY"))
         }
-        val lang = if (targetLang.equals("en", ignoreCase = true)) "en" else "zh"
+        val lang = normalizeTargetLang(targetLang)
 
         getCached(endpoint, modelName, lang, cleaned)?.let { return@withContext Result.success(it) }
 

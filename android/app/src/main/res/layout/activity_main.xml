@@ -101,6 +101,18 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btnBookmarksQuick"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="2dp"
+            android:background="@drawable/bg_rail_btn"
+            android:contentDescription="@string/bm_title"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_bookmark"
+            app:tint="@color/text_secondary" />
+
+        <ImageButton
             android:id="@+id/btnVault"
             android:layout_width="34dp"
             android:layout_height="34dp"
@@ -381,6 +393,32 @@
                     app:tint="#FFFFFF" />
 
                 <ImageButton
+                    android:id="@+id/btnHudChat"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_hud_pill"
+                    android:contentDescription="@string/chat_drawer_toggle"
+                    android:padding="6dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_chat_drawer"
+                    android:visibility="gone"
+                    app:tint="#FFFFFF" />
+
+                <ImageButton
+                    android:id="@+id/btnHudCanvas"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_hud_pill"
+                    android:contentDescription="@string/canvas_tools"
+                    android:padding="6dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_canvas"
+                    android:visibility="gone"
+                    app:tint="#FFFFFF" />
+
+                <ImageButton
                     android:id="@+id/btnHudLock"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
@@ -570,10 +608,10 @@
         android:layout_marginEnd="8dp"
         android:background="@drawable/bg_card"
         android:orientation="vertical"
-        android:paddingStart="12dp"
-        android:paddingTop="9dp"
+        android:paddingStart="10dp"
+        android:paddingTop="7dp"
         android:paddingEnd="10dp"
-        android:paddingBottom="9dp">
+        android:paddingBottom="7dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -760,7 +798,7 @@
                 </LinearLayout>
 
                 <LinearLayout
-                    android:id="@+id/btnCanvasFlip"
+                    android:id="@+id/btnCanvasTools"
                     android:layout_width="wrap_content"
                     android:layout_height="28dp"
                     android:layout_marginStart="6dp"
@@ -773,63 +811,20 @@
                     <ImageView
                         android:layout_width="14dp"
                         android:layout_height="14dp"
-                        android:contentDescription="@string/canvas_flip"
-                        android:src="@drawable/ic_flip_h"
+                        android:contentDescription="@string/canvas_tools"
+                        android:src="@drawable/ic_canvas"
                         app:tint="@color/text_secondary" />
 
                     <TextView
+                        android:id="@+id/tvCanvasToolsLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
-                        android:text="@string/canvas_flip"
+                        android:text="@string/canvas_tools"
                         android:textColor="@color/text_primary"
                         android:textSize="11.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/btnCanvasRotate"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_pill_neutral"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="9dp"
-                    android:paddingEnd="10dp">
-
-                    <ImageView
-                        android:layout_width="14dp"
-                        android:layout_height="14dp"
-                        android:contentDescription="@string/canvas_rotate"
-                        android:src="@drawable/ic_rotate_cw"
-                        app:tint="@color/text_secondary" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:text="@string/canvas_rotate"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/btnCanvasReset"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_pill_accent"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="1.0x"
-                    android:textColor="@color/accent_ink"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>
@@ -918,6 +913,18 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/btnChatSearch"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/bg_rail_btn"
+                android:contentDescription="@string/chat_search"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_search"
+                app:tint="@color/text_secondary" />
+
+            <ImageButton
                 android:id="@+id/btnHostOnly"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
@@ -968,6 +975,54 @@
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:background="@color/border" />
+
+        <!-- Inline Chat Search Bar -->
+        <LinearLayout
+            android:id="@+id/chatSearchBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/bg_subtle"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="5dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:contentDescription="@string/chat_search"
+                android:src="@drawable/ic_search"
+                app:tint="@color/text_muted" />
+
+            <EditText
+                android:id="@+id/etChatSearch"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/chat_search_hint"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12.5sp" />
+
+            <ImageButton
+                android:id="@+id/btnClearChatSearch"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_close"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close"
+                app:tint="@color/text_muted" />
+        </LinearLayout>
 
         <!-- Collapsible Room Switch & Export Drawer -->
         <LinearLayout
@@ -1143,6 +1198,63 @@
                 app:tint="@color/amber_ink" />
         </LinearLayout>
 
+        <!-- Sticky Latest Host Message -->
+        <LinearLayout
+            android:id="@+id/hostStickyBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="5dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_chat_row_host"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="6dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvHostStickyText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvHostStickyTr"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/accent_ink"
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnDismissHostSticky"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_close"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close"
+                app:tint="@color/text_muted" />
+        </LinearLayout>
+
         <!-- Chat Feed + Jump to Latest Pill -->
         <FrameLayout
             android:layout_width="match_parent"
@@ -1181,6 +1293,7 @@
                     app:tint="@color/accent_ink" />
 
                 <TextView
+                    android:id="@+id/tvJumpLatest"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
@@ -1202,9 +1315,24 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingStart="9dp"
-            android:paddingTop="8dp"
+            android:paddingTop="6dp"
             android:paddingEnd="9dp"
             android:paddingBottom="8dp">
+
+            <HorizontalScrollView
+                android:id="@+id/quickPhrasesBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/llQuickPhrases"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
 
             <LinearLayout
                 android:id="@+id/composerCard"
@@ -1308,6 +1436,46 @@
                         android:textColorHint="@color/text_muted"
                         android:textSize="12sp"
                         android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/btnTranslateToJa"
+                        android:layout_width="wrap_content"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_pill_neutral"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="7dp"
+                        android:paddingEnd="8dp">
+
+                        <ImageView
+                            android:layout_width="12dp"
+                            android:layout_height="12dp"
+                            android:contentDescription="@string/chat_to_ja"
+                            android:src="@drawable/ic_translate"
+                            app:tint="@color/text_secondary" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="3dp"
+                            android:text="@string/chat_to_ja"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <ImageButton
+                        android:id="@+id/btnQuickPhrases"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_pill_neutral"
+                        android:contentDescription="@string/chat_phrases"
+                        android:padding="5dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_phrases"
+                        app:tint="@color/text_secondary" />
 
                     <View
                         android:layout_width="0dp"

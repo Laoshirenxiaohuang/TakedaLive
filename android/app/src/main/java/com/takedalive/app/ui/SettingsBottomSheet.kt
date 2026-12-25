@@ -18,6 +18,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.takedalive.app.BuildConfig
 import com.takedalive.app.R
 import com.takedalive.app.data.AppPrefs
+import com.takedalive.app.data.ChannelBookmark
 import com.takedalive.app.net.AppUpdater
 import com.takedalive.app.net.ChatTranslator
 import com.takedalive.app.net.UpdateUiState
@@ -43,6 +44,8 @@ interface SettingsHost {
     fun onCheckUpdate()
     fun onDownloadOrInstallUpdate()
     fun onCancelUpdate()
+    fun onAutoTranslateHostChanged(enabled: Boolean)
+    fun onBookmarkSelected(bookmark: ChannelBookmark)
 }
 
 class SettingsBottomSheet : BottomSheetDialogFragment() {
@@ -112,6 +115,85 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
             }
         }
 
+        val llBookmarks = view.findViewById<LinearLayout>(R.id.llBookmarksList)
+        fun renderBookmarksList() {
+            val ctx = context ?: return
+            llBookmarks.removeAllViews()
+            val list = prefs.bookmarks
+            val dp = ctx.resources.displayMetrics.density
+            if (list.isEmpty()) {
+                val empty = TextView(ctx).apply {
+                    text = getString(R.string.bm_empty)
+                    textSize = 12f
+                    setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
+                    setPadding(0, (4 * dp).toInt(), 0, (4 * dp).toInt())
+                }
+                llBookmarks.addView(empty)
+                return
+            }
+            list.forEachIndexed { idx, bm ->
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.bg_input_sm)
+                    setPadding((10 * dp).toInt(), (7 * dp).toInt(), (4 * dp).toInt(), (7 * dp).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (5 * dp).toInt() }
+                    setOnClickListener {
+                        host.onBookmarkSelected(bm)
+                        dismissAllowingStateLoss()
+                    }
+                }
+                val textCol = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                textCol.addView(TextView(ctx).apply {
+                    text = bm.name
+                    textSize = 12.5f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                })
+                textCol.addView(TextView(ctx).apply {
+                    text = "picarto.tv/${bm.picartoChannel}" + if (bm.fc2RoomId.isNotBlank()) " · #${bm.fc2RoomId}" else ""
+                    textSize = 11f
+                    setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
+                })
+                val delBtn = ImageButton(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt())
+                    setBackgroundResource(R.drawable.bg_rail_btn)
+                    setImageResource(R.drawable.ic_delete)
+                    setColorFilter(ContextCompat.getColor(ctx, R.color.danger_ink))
+                    setPadding((6 * dp).toInt(), (6 * dp).toInt(), (6 * dp).toInt(), (6 * dp).toInt())
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    setOnClickListener {
+                        val next = prefs.bookmarks.toMutableList()
+                        if (idx in next.indices) {
+                            next.removeAt(idx)
+                            prefs.bookmarks = next
+                            renderBookmarksList()
+                        }
+                    }
+                }
+                row.addView(textCol)
+                row.addView(delBtn)
+                llBookmarks.addView(row)
+            }
+        }
+        renderBookmarksList()
+        view.findViewById<MaterialButton>(R.id.btnSaveBookmark).setOnClickListener {
+            val ch = etChannel.text.toString().trim().ifBlank { prefs.picartoChannel }
+            val r = etRoom.text.toString().trim().ifBlank { prefs.fc2RoomId }
+            val next = prefs.bookmarks.toMutableList()
+            next.removeAll { it.picartoChannel.equals(ch, ignoreCase = true) && it.fc2RoomId == r }
+            next.add(0, ChannelBookmark(ch, ch, r))
+            prefs.bookmarks = next
+            renderBookmarksList()
+            Toast.makeText(requireContext(), getString(R.string.bm_saved, ch), Toast.LENGTH_SHORT).show()
+        }
+
         val swAutoSave = view.findViewById<MaterialSwitch>(R.id.swAutoSaveChat)
         val swHostSound = view.findViewById<MaterialSwitch>(R.id.swHostMsgSound)
         val swWeakNet = view.findViewById<MaterialSwitch>(R.id.swWeakNetMode)
@@ -159,6 +241,9 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
         val etModel = view.findViewById<EditText>(R.id.etTranslateModel)
         val etApiKey = view.findViewById<EditText>(R.id.etTranslateKey)
         val tvTestOut = view.findViewById<TextView>(R.id.tvTranslateTestOut)
+        val swAutoTrHost = view.findViewById<MaterialSwitch>(R.id.swAutoTranslateHost)
+        swAutoTrHost.isChecked = prefs.autoTranslateHost
+        swAutoTrHost.setOnCheckedChangeListener { _, checked -> host.onAutoTranslateHostChanged(checked) }
         etApiUrl.setText(prefs.translateApiUrl)
         etModel.setText(prefs.translateModel)
         etApiKey.setText(prefs.translateApiKey)

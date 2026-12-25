@@ -167,6 +167,8 @@ struct UpdateSettingsReq {
     weak_network_mode: Option<bool>,
     auto_check_update: Option<bool>,
     copy_snapshot_to_clipboard: Option<bool>,
+    auto_translate_host: Option<bool>,
+    bookmarks: Option<Vec<config::ChannelBookmark>>,
     translate_api_url: Option<String>,
     translate_model: Option<String>,
     translate_api_key: Option<String>,
@@ -1232,6 +1234,32 @@ async fn api_update_settings(
     }
     if let Some(csc) = req.copy_snapshot_to_clipboard {
         cfg.copy_snapshot_to_clipboard = csc;
+    }
+    if let Some(ath) = req.auto_translate_host {
+        cfg.auto_translate_host = ath;
+    }
+    if let Some(bms) = req.bookmarks {
+        cfg.bookmarks = bms
+            .into_iter()
+            .filter_map(|b| {
+                let ch = b.picarto_channel.trim().to_string();
+                if ch.is_empty() {
+                    return None;
+                }
+                let room = b.fc2_room_id.trim().to_string();
+                let name = if b.name.trim().is_empty() {
+                    ch.clone()
+                } else {
+                    b.name.trim().to_string()
+                };
+                Some(config::ChannelBookmark {
+                    name,
+                    picarto_channel: ch,
+                    fc2_room_id: room,
+                })
+            })
+            .take(20)
+            .collect();
     }
     if let Some(url) = req.translate_api_url {
         cfg.translate_api_url = if url.trim().is_empty() {

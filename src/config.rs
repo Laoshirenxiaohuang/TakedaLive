@@ -57,6 +57,13 @@ impl Default for CompressionSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChannelBookmark {
+    pub name: String,
+    pub picarto_channel: String,
+    pub fc2_room_id: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub listen_addr: String,
@@ -75,6 +82,8 @@ pub struct AppConfig {
     pub weak_network_mode: bool,
     pub auto_check_update: bool,
     pub copy_snapshot_to_clipboard: bool,
+    pub auto_translate_host: bool,
+    pub bookmarks: Vec<ChannelBookmark>,
     pub translate_api_url: String,
     pub translate_model: String,
     pub translate_api_key: String,
@@ -97,6 +106,8 @@ struct PersistedConfig {
     weak_network_mode: bool,
     auto_check_update: bool,
     copy_snapshot_to_clipboard: bool,
+    auto_translate_host: bool,
+    bookmarks: Vec<ChannelBookmark>,
     translate_api_url: String,
     translate_model: String,
     #[serde(alias = "zhipu_api_key")]
@@ -120,6 +131,8 @@ impl Default for PersistedConfig {
             weak_network_mode: true,
             auto_check_update: true,
             copy_snapshot_to_clipboard: true,
+            auto_translate_host: false,
+            bookmarks: Vec::new(),
             translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
             translate_model: crate::translator::DEFAULT_TRANSLATE_MODEL.to_string(),
             translate_api_key: String::new(),
@@ -153,6 +166,8 @@ impl Default for AppConfig {
             weak_network_mode: true,
             auto_check_update: true,
             copy_snapshot_to_clipboard: true,
+            auto_translate_host: false,
+            bookmarks: Vec::new(),
             translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
             translate_model: crate::translator::DEFAULT_TRANSLATE_MODEL.to_string(),
             translate_api_key: String::new(),
@@ -192,6 +207,28 @@ impl AppConfig {
                         cfg.weak_network_mode = p.weak_network_mode;
                         cfg.auto_check_update = p.auto_check_update;
                         cfg.copy_snapshot_to_clipboard = p.copy_snapshot_to_clipboard;
+                        cfg.auto_translate_host = p.auto_translate_host;
+                        cfg.bookmarks = p.bookmarks
+                            .into_iter()
+                            .filter_map(|b| {
+                                let ch = b.picarto_channel.trim().to_string();
+                                if ch.is_empty() {
+                                    return None;
+                                }
+                                let room = b.fc2_room_id.trim().to_string();
+                                let name = if b.name.trim().is_empty() {
+                                    ch.clone()
+                                } else {
+                                    b.name.trim().to_string()
+                                };
+                                Some(ChannelBookmark {
+                                    name,
+                                    picarto_channel: ch,
+                                    fc2_room_id: room,
+                                })
+                            })
+                            .take(20)
+                            .collect();
                         cfg.translate_api_url = if p.translate_api_url.trim().is_empty() {
                             crate::translator::DEFAULT_TRANSLATE_URL.to_string()
                         } else {
@@ -238,6 +275,8 @@ impl AppConfig {
             weak_network_mode: self.weak_network_mode,
             auto_check_update: self.auto_check_update,
             copy_snapshot_to_clipboard: self.copy_snapshot_to_clipboard,
+            auto_translate_host: self.auto_translate_host,
+            bookmarks: self.bookmarks.clone(),
             translate_api_url: if self.translate_api_url.trim().is_empty() {
                 crate::translator::DEFAULT_TRANSLATE_URL.to_string()
             } else {
@@ -300,6 +339,12 @@ mod tests {
         cfg.weak_network_mode = false;
         cfg.auto_check_update = false;
         cfg.copy_snapshot_to_clipboard = false;
+        cfg.auto_translate_host = true;
+        cfg.bookmarks = vec![ChannelBookmark {
+            name: "Takeda".into(),
+            picarto_channel: "TakedaHiromitu01".into(),
+            fc2_room_id: "63167738".into(),
+        }];
         cfg.translate_api_url = "https://api.deepseek.com/v1/chat/completions".into();
         cfg.translate_model = "deepseek-chat".into();
         cfg.translate_api_key = "test_key_placeholder.secret".into();
@@ -322,6 +367,10 @@ mod tests {
         assert!(!loaded.weak_network_mode);
         assert!(!loaded.auto_check_update);
         assert!(!loaded.copy_snapshot_to_clipboard);
+        assert!(loaded.auto_translate_host);
+        assert_eq!(loaded.bookmarks.len(), 1);
+        assert_eq!(loaded.bookmarks[0].picarto_channel, "TakedaHiromitu01");
+        assert_eq!(loaded.bookmarks[0].fc2_room_id, "63167738");
         assert_eq!(loaded.translate_api_url, "https://api.deepseek.com/v1/chat/completions");
         assert_eq!(loaded.translate_model, "deepseek-chat");
         assert_eq!(loaded.translate_api_key, "test_key_placeholder.secret");

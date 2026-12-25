@@ -6,7 +6,7 @@ Picarto livestream player, lossless MPEG-TS recorder, GPU/CPU high-quality MP4 c
 
 Grab the latest binaries from [Releases](https://github.com/Laoshirenxiaohuang/TakedaLive/releases/latest):
 
-- **Windows Full Portable (`TKLive-v1.2.1-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue). Also automatically detected and extracted by the in-app auto-updater.
+- **Windows Full Portable (`TKLive-v1.3.0-win64.zip`)**: Ready-to-run portable bundle (includes `TakedaLive.exe`, `WebView2Loader.dll`, Essentials `bin/ffmpeg.exe`, `assets/ui-font.woff2`, and `README.txt`). Unzip anywhere and run — all runtime files stay inside the folder (zero registry / `%APPDATA%` residue). Also automatically detected and extracted by the in-app auto-updater.
 - **Android (`TakedaLive-Android.apk`)**: Native Kotlin + Material 3 + Media3 ExoPlayer app (minSdk 26 / Android 8.0+, targetSdk 34). Scoped to live watching, FC2 anonymous chat & log saving, lossless PNG snapshots, live-start push alerts, PiP, and landscape fullscreen.
 
 ## Features
@@ -15,17 +15,20 @@ Grab the latest binaries from [Releases](https://github.com/Laoshirenxiaohuang/T
   - Switchable Picarto live watching (default: `TakedaHiromitu01`) with HLS / MP4 toggle and weak-network smooth buffering + automatic fallback.
   - Player canvas tools: horizontal flip, 90° rotate, zoom & drag-to-pan for artwork inspection.
   - FC2 anonymous chatroom client (default room: `63167738`, fixed `lang: "ja"` composer) with heartbeat ACK timeout, auto-reconnect, two-tone host message chime, and **Host-Only** filter.
-  - **One-Click Chat Translation** via any **OpenAI-compatible API** (Zhipu GLM, OpenAI, DeepSeek, Groq, SiliconFlow, OpenRouter, or local Ollama/LM Studio). Just fill in API URL, model, and key — the built-in artist-livestream prompt automatically translates into Chinese or English based on the active UI language.
-  - Daily UTF-8 auto-saved chat logs, TXT/JSON export, and in-app Vault viewer.
+  - **Cross-Language AI Translation** via any **OpenAI-compatible API** (Zhipu GLM, OpenAI, DeepSeek, Groq, SiliconFlow, OpenRouter, or local Ollama/LM Studio). Supports per-message translation (auto-matching UI language ZH/EN), **auto-translate host messages**, and **translate-to-Japanese** composer button with quick Japanese cheer phrases.
+  - Channel + FC2 room **bookmarks** for one-click switching between paired streams and chatrooms.
+  - Sticky latest host message bar, inline chat search, unread message count on Jump-to-Latest, daily UTF-8 auto-saved chat logs, TXT/JSON export, and in-app Vault viewer.
   - Lossless HD PNG live snapshots with fullscreen lightbox.
   - Light / Dark themes and bilingual Chinese / English UI.
   - **Auto-Update**: Fixed official source `Laoshirenxiaohuang/TakedaLive` with SHA-256 verification.
 - **Windows Exclusive**
   - Instant async cold start (hardware detection runs in background), single-instance mutex (restores minimized tray window), 2 MB log rotation, and dynamic HTTP/SOCKS5 system proxy auto-refresh.
   - Lossless `-c copy` MPEG-TS live recording with manual-stop auto-record guard, live size/rate telemetry, and atomic `.part.mp4` GPU (`AMF`/`NVENC`/`QSV`) or CPU (`libx264`/`libx265`) MP4 compression with queue & cancel.
+  - **Container-query narrow-window layout** (`@container`), auto-hiding player HUD with collapsible canvas tools capsule, collapsible idle recording telemetry, and **Mini Window Mode** (`Alt+M`).
+  - Input history (`Up`/`Down` arrows in chat composer).
   - Optional snapshot copy-to-clipboard, One-click Always-On-Top (`Alt+T`), and pure Win32 system tray background monitoring.
 - **Android Exclusive**
-  - Landscape floating danmaku overlay (toggleable, latest 3 messages).
+  - True 16:9 adaptive portrait player, **landscape side chat drawer**, tap-to-open message action menu (translate/copy), and landscape floating danmaku overlay (toggleable, latest 3 messages).
   - Fullscreen gestures (left swipe brightness, right swipe volume, double-tap pause/play, pinch zoom & pan, screen lock).
   - Network-switch auto-reconnect, foreground polling when background monitor is disabled, configurable offline check interval (`15s`/`30s`/`60s`), and background audio policy.
 

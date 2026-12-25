@@ -161,4 +161,24 @@
     <string name="settings_tr_model_hint">Model (e.g. glm-4.7-flash)</string>
     <string name="settings_tr_hint">API Key (optional for local URLs)</string>
     <string name="toast_tr_key_saved">Translation API settings saved</string>
+    <string name="canvas_tools">Canvas</string>
+    <string name="canvas_reset">Reset Canvas</string>
+    <string name="chat_search">Search chat</string>
+    <string name="chat_search_hint">Search user or message...</string>
+    <string name="chat_jump_unread">%1$d new</string>
+    <string name="chat_to_ja">JA</string>
+    <string name="chat_to_ja_done">Translated to Japanese</string>
+    <string name="chat_to_ja_empty">Enter text first</string>
+    <string name="chat_phrases">Quick phrases</string>
+    <string name="chat_copy_orig">Copy message</string>
+    <string name="chat_copy_tr">Copy translation</string>
+    <string name="chat_hide_tr">Hide translation</string>
+    <string name="settings_auto_tr_host">Auto-translate host messages</string>
+    <string name="settings_auto_tr_host_desc">Automatically translate new host messages</string>
+    <string name="bm_title">Bookmarks</string>
+    <string name="bm_save_current">Save current</string>
+    <string name="bm_empty">No bookmarks saved yet</string>
+    <string name="bm_saved">Saved %1$s</string>
+    <string name="bm_switched">Switched to %1$s / #%2$s</string>
+    <string name="chat_drawer_toggle">Chat Drawer</string>
 </resources>

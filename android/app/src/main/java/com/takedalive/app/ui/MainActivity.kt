@@ -2,6 +2,8 @@ package com.takedalive.app.ui
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -19,6 +21,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Rational
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -28,6 +32,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,6 +62,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.takedalive.app.BuildConfig
 import com.takedalive.app.R
 import com.takedalive.app.data.AppPrefs
+import com.takedalive.app.data.ChannelBookmark
 import com.takedalive.app.databinding.ActivityMainBinding
 import com.takedalive.app.net.AppUpdater
 import com.takedalive.app.net.ChatMessage
@@ -88,7 +94,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private lateinit var prefs: AppPrefs
     private lateinit var chatLogStore: ChatLogStore
     private lateinit var chatClient: Fc2ChatClient
-    private val chatAdapter = ChatAdapter { msg -> translateChatMessage(msg) }
+    private lateinit var chatAdapter: ChatAdapter
 
     override val appPrefs: AppPrefs
         get() = prefs
@@ -123,7 +129,20 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private var canvasTransY = 0f
     private var isPlayerLocked = false
     private var isLandscapeUi = false
+    private var landscapeChatOpen = false
+    private var chatSearchQuery = ""
+    private var unreadChatCount = 0
+    private var latestHostMsg: ChatMessage? = null
+    private var dismissedHostMsgId: String? = null
     private var pausedByBackground = false
+    private val hudAutoHideRunnable = Runnable {
+        if (isLandscapeUi && !isPlayerLocked && !isInPictureInPictureMode && binding.offlineOverlay.visibility != View.VISIBLE) {
+            binding.playerHud.animate().alpha(0f).setDuration(220).withEndAction {
+                if (isLandscapeUi && !isPlayerLocked) binding.playerHud.visibility = View.GONE
+                binding.playerHud.alpha = 1f
+            }.start()
+        }
+    }
     private var fgPollJob: Job? = null
     private var connectivityManager: ConnectivityManager? = null
     private var initialNetworkSeen = false
@@ -202,6 +221,15 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         }
 
         AppUpdater.cleanupOldApks(this)
+        chatAdapter = ChatAdapter(
+            onRowClick = { msg, anchor -> showChatRowMenu(msg, anchor) },
+            onTranslationClick = { msg ->
+                val st = chatAdapter.getTranslationState(msg.id)
+                if (st is MsgTranslation.Done) {
+                    copyToClipboard(st.text)
+                }
+            }
+        )
         chatLogStore = ChatLogStore(this)
         chatClient = Fc2ChatClient(
             initialDomain = prefs.fc2Domain,
@@ -327,6 +355,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             val next = if (prefs.uiLang == "en") "zh" else "en"
             onLangChanged(next)
         }
+        binding.btnBookmarksQuick.setOnClickListener { showBookmarksPopup(it) }
         binding.btnVault.setOnClickListener {
             VaultBottomSheet().show(supportFragmentManager, "vault")
         }
@@ -363,17 +392,44 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             if (p != null && (p.online || p.streaming)) playCurrentStream(p)
             else refreshPicartoNow()
         }
-        binding.btnCanvasFlip.setOnClickListener {
-            canvasFlipH = !canvasFlipH
-            applyCanvasTransform()
+        binding.btnCanvasTools.setOnClickListener { showCanvasToolsMenu(it) }
+        binding.btnHudChat.setOnClickListener {
+            landscapeChatOpen = !landscapeChatOpen
+            updateLandscapeChatVisibility()
         }
-        binding.btnCanvasRotate.setOnClickListener {
-            canvasRotateDeg = (canvasRotateDeg + 90) % 360
-            applyCanvasTransform()
+        binding.btnHudCanvas.setOnClickListener { showCanvasToolsMenu(it) }
+        renderCanvasToolsLabel()
+
+        // Quick Japanese cheer phrases
+        val phrases = listOf("こんばんは", "お疲れ様です", "素敵です！", "かわいい！", "8888", "初見です")
+        val dp = resources.displayMetrics.density
+        binding.llQuickPhrases.removeAllViews()
+        phrases.forEach { phrase ->
+            val chip = TextView(this).apply {
+                text = phrase
+                textSize = 11.5f
+                setBackgroundResource(R.drawable.bg_pill_neutral)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * dp).toInt() }
+                setOnClickListener {
+                    val cur = binding.etChatInput.text.toString().trim()
+                    val next = if (cur.isEmpty()) phrase else "$cur $phrase"
+                    binding.etChatInput.setText(next)
+                    binding.etChatInput.setSelection(next.length)
+                }
+            }
+            binding.llQuickPhrases.addView(chip)
         }
-        binding.btnCanvasReset.setOnClickListener {
-            resetCanvasTransform()
+        binding.btnQuickPhrases.setOnClickListener {
+            val open = binding.quickPhrasesBar.visibility != View.VISIBLE
+            binding.quickPhrasesBar.visibility = if (open) View.VISIBLE else View.GONE
+            binding.btnQuickPhrases.alpha = if (open) 1f else 0.75f
         }
+        binding.btnTranslateToJa.setOnClickListener { translateComposerToJa() }
 
         // HUD controls
         binding.btnHudLiveSync.setOnClickListener { syncToLiveEdge() }
@@ -408,6 +464,8 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 val atBottom = !rv.canScrollVertically(1)
                 chatAutoScroll = atBottom
+                if (atBottom) unreadChatCount = 0
+                updateJumpLabel()
                 binding.btnJumpLatest.visibility = if (atBottom) View.GONE else View.VISIBLE
             }
         })
@@ -415,7 +473,42 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             val count = chatAdapter.itemCount
             if (count > 0) binding.rvChat.scrollToPosition(count - 1)
             chatAutoScroll = true
+            unreadChatCount = 0
+            updateJumpLabel()
             binding.btnJumpLatest.visibility = View.GONE
+        }
+        binding.btnChatSearch.setOnClickListener {
+            val open = binding.chatSearchBar.visibility != View.VISIBLE
+            binding.chatSearchBar.visibility = if (open) View.VISIBLE else View.GONE
+            if (open) binding.etChatSearch.requestFocus()
+            else {
+                binding.etChatSearch.setText("")
+                chatSearchQuery = ""
+                applyChatFilterAndSubmit()
+            }
+        }
+        binding.btnClearChatSearch.setOnClickListener {
+            binding.etChatSearch.setText("")
+            chatSearchQuery = ""
+            binding.chatSearchBar.visibility = View.GONE
+            applyChatFilterAndSubmit()
+        }
+        binding.etChatSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                chatSearchQuery = s?.toString().orEmpty().trim().lowercase(Locale.getDefault())
+                applyChatFilterAndSubmit()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        binding.btnDismissHostSticky.setOnClickListener {
+            dismissedHostMsgId = latestHostMsg?.id
+            renderHostSticky()
+        }
+        binding.hostStickyBar.setOnClickListener {
+            val targetId = latestHostMsg?.id ?: return@setOnClickListener
+            val idx = chatAdapter.currentList.indexOfFirst { it.id == targetId }
+            if (idx >= 0) binding.rvChat.smoothScrollToPosition(idx)
         }
         binding.btnRoomChip.setOnClickListener {
             binding.chatDrawer.visibility =
@@ -540,6 +633,8 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             binding.btnHudLiveSync.visibility = View.GONE
             binding.btnHudShot.visibility = View.GONE
             binding.btnHudDanmaku.visibility = View.GONE
+            binding.btnHudChat.visibility = View.GONE
+            binding.btnHudCanvas.visibility = View.GONE
             binding.btnHudPip.visibility = View.GONE
             binding.btnHudFullscreen.visibility = View.GONE
         } else {
@@ -549,6 +644,8 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             binding.btnHudLiveSync.visibility = otherVis
             binding.btnHudShot.visibility = otherVis
             binding.btnHudDanmaku.visibility = if (isLandscapeUi) View.VISIBLE else View.GONE
+            binding.btnHudChat.visibility = if (isLandscapeUi) View.VISIBLE else View.GONE
+            binding.btnHudCanvas.visibility = if (isLandscapeUi) View.VISIBLE else View.GONE
             binding.btnHudPip.visibility = otherVis
             binding.btnHudFullscreen.visibility = otherVis
         }
@@ -694,6 +791,157 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         Toast.makeText(this, R.string.update_toast_cancelled, Toast.LENGTH_SHORT).show()
     }
 
+    override fun onAutoTranslateHostChanged(enabled: Boolean) {
+        prefs.autoTranslateHost = enabled
+    }
+
+    override fun onBookmarkSelected(bookmark: ChannelBookmark) {
+        onChannelChanged(bookmark.picartoChannel)
+        if (bookmark.fc2RoomId.isNotBlank()) onRoomChanged(bookmark.fc2RoomId)
+        Toast.makeText(
+            this,
+            getString(R.string.bm_switched, bookmark.picartoChannel, bookmark.fc2RoomId.ifBlank { "-" }),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun copyToClipboard(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("TakedaLive", text))
+        Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showChatRowMenu(msg: ChatMessage, anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        val st = chatAdapter.getTranslationState(msg.id)
+        popup.menu.add(0, 1, 0, getString(if (st is MsgTranslation.Done) R.string.chat_hide_tr else R.string.chat_translate))
+        popup.menu.add(0, 2, 1, getString(R.string.chat_copy_orig))
+        if (st is MsgTranslation.Done) {
+            popup.menu.add(0, 3, 2, getString(R.string.chat_copy_tr))
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> translateChatMessage(msg)
+                2 -> copyToClipboard(msg.text)
+                3 -> if (st is MsgTranslation.Done) copyToClipboard(st.text)
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showCanvasToolsMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        val flipTitle = getString(R.string.canvas_flip) + if (canvasFlipH) " ✓" else ""
+        val rotTitle = getString(R.string.canvas_rotate) + if (canvasRotateDeg != 0) " (${canvasRotateDeg}°)" else ""
+        popup.menu.add(0, 1, 0, flipTitle)
+        popup.menu.add(0, 2, 1, rotTitle)
+        popup.menu.add(0, 3, 2, getString(R.string.canvas_reset))
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> { canvasFlipH = !canvasFlipH; applyCanvasTransform() }
+                2 -> { canvasRotateDeg = (canvasRotateDeg + 90) % 360; applyCanvasTransform() }
+                3 -> resetCanvasTransform()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showBookmarksPopup(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        val list = prefs.bookmarks
+        list.forEachIndexed { idx, bm ->
+            val sub = if (bm.fc2RoomId.isNotBlank()) "${bm.name} (#${bm.fc2RoomId})" else bm.name
+            popup.menu.add(0, idx + 1, idx, sub)
+        }
+        popup.menu.add(0, 1000, list.size, "+ ${getString(R.string.bm_save_current)}")
+        popup.setOnMenuItemClickListener { item ->
+            if (item.itemId == 1000) {
+                val ch = prefs.picartoChannel
+                val r = prefs.fc2RoomId
+                val next = prefs.bookmarks.toMutableList()
+                next.removeAll { it.picartoChannel.equals(ch, ignoreCase = true) && it.fc2RoomId == r }
+                next.add(0, ChannelBookmark(ch, ch, r))
+                prefs.bookmarks = next
+                Toast.makeText(this, getString(R.string.bm_saved, ch), Toast.LENGTH_SHORT).show()
+            } else {
+                val bm = list.getOrNull(item.itemId - 1) ?: return@setOnMenuItemClickListener false
+                onBookmarkSelected(bm)
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun updateJumpLabel() {
+        binding.tvJumpLatest.text = if (unreadChatCount > 0) {
+            getString(R.string.chat_jump_unread, unreadChatCount)
+        } else {
+            getString(R.string.chat_jump_latest)
+        }
+    }
+
+    private fun renderHostSticky() {
+        val m = latestHostMsg
+        if (m == null || m.id == dismissedHostMsgId) {
+            binding.hostStickyBar.visibility = View.GONE
+            return
+        }
+        binding.hostStickyBar.visibility = View.VISIBLE
+        binding.tvHostStickyText.text = "[${getString(R.string.chat_host_badge)}] ${m.text}"
+        val tr = (chatAdapter.getTranslationState(m.id) as? MsgTranslation.Done)?.text
+        if (!tr.isNullOrBlank()) {
+            binding.tvHostStickyTr.text = tr
+            binding.tvHostStickyTr.visibility = View.VISIBLE
+        } else {
+            binding.tvHostStickyTr.visibility = View.GONE
+        }
+    }
+
+    private fun canAutoTranslate(): Boolean {
+        if (prefs.translateApiKey.isNotBlank()) return true
+        return ChatTranslator.isLocalEndpoint(prefs.translateApiUrl)
+    }
+
+    private fun translateComposerToJa() {
+        val raw = binding.etChatInput.text.toString().trim()
+        if (raw.isEmpty()) {
+            Toast.makeText(this, R.string.chat_to_ja_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        binding.btnTranslateToJa.isEnabled = false
+        lifecycleScope.launch {
+            val res = ChatTranslator.translate(prefs.translateApiUrl, prefs.translateModel, prefs.translateApiKey, raw, "ja")
+            binding.btnTranslateToJa.isEnabled = true
+            res.onSuccess { ja ->
+                binding.etChatInput.setText(ja)
+                binding.etChatInput.setSelection(ja.length)
+                Toast.makeText(this@MainActivity, R.string.chat_to_ja_done, Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                val rawErr = err.message.orEmpty()
+                val text = when {
+                    rawErr.contains("TRANSLATE_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
+                    rawErr.contains("TRANSLATE_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
+                    rawErr.contains("TRANSLATE_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+                    rawErr.contains("TRANSLATE_ENDPOINT_NOT_FOUND") -> getString(R.string.chat_tr_not_found)
+                    rawErr.contains("TRANSLATE_INVALID_URL") -> getString(R.string.chat_tr_bad_url)
+                    else -> getString(R.string.chat_tr_failed, rawErr)
+                }
+                Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun scheduleHudAutoHide() {
+        mainHandler.removeCallbacks(hudAutoHideRunnable)
+        if (isLandscapeUi && !isPlayerLocked && !isInPictureInPictureMode && binding.offlineOverlay.visibility != View.VISIBLE) {
+            binding.playerHud.alpha = 1f
+            binding.playerHud.visibility = View.VISIBLE
+            mainHandler.postDelayed(hudAutoHideRunnable, 3000L)
+        }
+    }
+
     private fun triggerUpdateCheck() {
         updateBannerDismissed = false
         lifecycleScope.launch {
@@ -790,16 +1038,27 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
                     }
                 } else {
                     var shouldChime = false
+                    var newVisibleCount = 0
                     for (m in list) {
                         if (seenChatIds.add(m.id)) {
                             val isHost = Fc2ChatClient.isHostMessage(m, hostName)
-                            if (prefs.hostMsgSound && isHost) {
-                                shouldChime = true
+                            if (isHost) {
+                                latestHostMsg = m
+                                renderHostSticky()
+                                if (prefs.hostMsgSound) shouldChime = true
+                                if (prefs.autoTranslateHost && canAutoTranslate()) {
+                                    translateChatMessage(m)
+                                }
                             }
                             if (!m.isSystem) {
                                 maybeShowDanmaku(m, isHost)
+                                newVisibleCount++
                             }
                         }
+                    }
+                    if (!chatAutoScroll && newVisibleCount > 0) {
+                        unreadChatCount += newVisibleCount
+                        updateJumpLabel()
                     }
                     if (shouldChime) HostChimePlayer.play(force = false)
                 }
@@ -810,10 +1069,15 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
     private fun applyChatFilterAndSubmit() {
         val hostName = chatClient.state.value.hostName
-        val filtered = if (hostOnlyFilter) {
-            allChatMessages.filter { Fc2ChatClient.isHostMessage(it, hostName) || it.sysCode == "admin_notice" }
-        } else {
-            allChatMessages
+        val filtered = allChatMessages.filter { m ->
+            if (hostOnlyFilter && !(Fc2ChatClient.isHostMessage(m, hostName) || m.sysCode == "admin_notice")) {
+                return@filter false
+            }
+            if (chatSearchQuery.isNotEmpty()) {
+                val hay = "${m.userName} ${m.text}".lowercase(Locale.getDefault())
+                if (!hay.contains(chatSearchQuery)) return@filter false
+            }
+            true
         }
         val tail = if (filtered.size > 300) filtered.takeLast(300) else filtered
         chatAdapter.submitList(tail) {
@@ -839,6 +1103,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             val res = ChatTranslator.translate(apiUrl, model, key, msg.text, lang)
             res.onSuccess { tr ->
                 chatAdapter.setTranslationState(msg.id, MsgTranslation.Done(tr))
+                if (latestHostMsg?.id == msg.id) renderHostSticky()
             }.onFailure { err ->
                 val raw = err.message.orEmpty()
                 val text = when {
@@ -895,13 +1160,22 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             tv.translationX = canvasTransX
             tv.translationY = canvasTransY
         }
+        renderCanvasToolsLabel()
+    }
+
+    private fun renderCanvasToolsLabel() {
         val transformed = canvasFlipH || canvasRotateDeg != 0 || canvasScale > 1.02f
-        binding.btnCanvasReset.visibility = if (transformed) View.VISIBLE else View.GONE
         if (transformed) {
             val parts = mutableListOf(String.format(Locale.US, "%.1fx", canvasScale))
             if (canvasRotateDeg != 0) parts.add("${canvasRotateDeg}°")
             if (canvasFlipH) parts.add("H")
-            binding.btnCanvasReset.text = parts.joinToString(" · ")
+            binding.tvCanvasToolsLabel.text = parts.joinToString("·")
+            binding.btnCanvasTools.setBackgroundResource(R.drawable.bg_pill_accent)
+            binding.tvCanvasToolsLabel.setTextColor(ContextCompat.getColor(this, R.color.accent_ink))
+        } else {
+            binding.tvCanvasToolsLabel.text = getString(R.string.canvas_tools)
+            binding.btnCanvasTools.setBackgroundResource(R.drawable.bg_pill_neutral)
+            binding.tvCanvasToolsLabel.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
         }
     }
 
@@ -958,8 +1232,12 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (isPlayerLocked) {
+                    binding.playerHud.alpha = 1f
                     binding.playerHud.visibility = View.VISIBLE
                     return true
+                }
+                if (isLandscapeUi) {
+                    scheduleHudAutoHide()
                 }
                 return false
             }
@@ -1235,16 +1513,23 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         newConfig: Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        val chromeVis = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
-        binding.topBar.visibility = chromeVis
-        binding.topBarDivider.visibility = chromeVis
-        binding.streamerStrip.visibility = chromeVis
-        binding.chatSection.visibility = chromeVis
-        binding.playerHud.visibility = if (isInPictureInPictureMode) View.GONE else {
-            if (currentPicarto?.let { it.online || it.streaming } == true) View.VISIBLE else View.GONE
+        if (isInPictureInPictureMode) {
+            mainHandler.removeCallbacks(hudAutoHideRunnable)
+            binding.rootContainer.orientation = LinearLayout.VERTICAL
+            binding.topBar.visibility = View.GONE
+            binding.topBarDivider.visibility = View.GONE
+            binding.streamerStrip.visibility = View.GONE
+            binding.chatSection.visibility = View.GONE
+            binding.playerHud.visibility = View.GONE
+            binding.danmakuOverlay.visibility = View.GONE
+            binding.playerView.useController = false
+            updatePlayerCardLayout(true)
+        } else {
+            binding.playerView.useController = !isPlayerLocked
+            binding.playerHud.visibility =
+                if (currentPicarto?.let { it.online || it.streaming } == true) View.VISIBLE else View.GONE
+            updateLayoutForOrientation(newConfig.orientation)
         }
-        binding.playerView.useController = !isInPictureInPictureMode
-        updatePlayerCardLayout(isInPictureInPictureMode || isFullscreen || newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
         renderUpdateBanner(AppUpdater.state.value)
     }
 
@@ -1276,31 +1561,67 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         val land = orientation == Configuration.ORIENTATION_LANDSCAPE
         isLandscapeUi = land
         val chromeVis = if (land) View.GONE else View.VISIBLE
+        binding.rootContainer.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         binding.topBar.visibility = chromeVis
         binding.topBarDivider.visibility = chromeVis
         binding.streamerStrip.visibility = chromeVis
-        binding.chatSection.visibility = chromeVis
         binding.btnHudDanmaku.visibility = if (land) View.VISIBLE else View.GONE
+        binding.btnHudChat.visibility = if (land) View.VISIBLE else View.GONE
+        binding.btnHudCanvas.visibility = if (land) View.VISIBLE else View.GONE
         binding.btnHudLock.visibility = if (land) View.VISIBLE else View.GONE
         if (!land) {
+            mainHandler.removeCallbacks(hudAutoHideRunnable)
             isPlayerLocked = false
+            landscapeChatOpen = false
             binding.playerView.useController = true
+            binding.playerHud.alpha = 1f
             renderLockHudBtn()
             binding.danmakuOverlay.removeAllViews()
             binding.danmakuOverlay.visibility = View.GONE
-        } else if (prefs.landscapeDanmaku) {
-            binding.danmakuOverlay.visibility = View.VISIBLE
+        } else {
+            if (prefs.landscapeDanmaku) binding.danmakuOverlay.visibility = View.VISIBLE
+            scheduleHudAutoHide()
         }
+        updateLandscapeChatVisibility()
         updatePlayerCardLayout(land)
         renderUpdateBanner(AppUpdater.state.value)
+    }
+
+    private fun updateLandscapeChatVisibility() {
+        val dp = resources.displayMetrics.density
+        val lp = binding.chatSection.layoutParams as LinearLayout.LayoutParams
+        if (isLandscapeUi && !isInPictureInPictureMode) {
+            if (landscapeChatOpen) {
+                binding.chatSection.visibility = View.VISIBLE
+                lp.width = (300 * dp).toInt()
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.weight = 0f
+                lp.setMargins(0, 0, 0, 0)
+            } else {
+                binding.chatSection.visibility = View.GONE
+            }
+        } else if (!isInPictureInPictureMode) {
+            binding.chatSection.visibility = View.VISIBLE
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = 0
+            lp.weight = 1f
+            val m = (8 * dp).toInt()
+            lp.setMargins(m, m, m, m)
+        }
+        binding.chatSection.layoutParams = lp
     }
 
     private fun updatePlayerCardLayout(full: Boolean) {
         val dp = resources.displayMetrics.density
         val lp = binding.playerCard.layoutParams as LinearLayout.LayoutParams
         if (full) {
-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-            lp.height = 0
+            if (isLandscapeUi && !isInPictureInPictureMode) {
+                lp.width = 0
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            } else {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = 0
+            }
             lp.weight = 1f
             lp.setMargins(0, 0, 0, 0)
             binding.playerCard.radius = 0f
@@ -1458,6 +1779,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         mainHandler.removeCallbacks(hudRunnable)
         mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(osdHideRunnable)
+        mainHandler.removeCallbacks(hudAutoHideRunnable)
         fgPollJob?.cancel()
         runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
         HostChimePlayer.release()

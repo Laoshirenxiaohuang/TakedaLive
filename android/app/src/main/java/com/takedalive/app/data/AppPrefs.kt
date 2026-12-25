@@ -3,6 +3,14 @@ package com.takedalive.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.takedalive.app.net.ChatTranslator
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class ChannelBookmark(
+    val name: String,
+    val picartoChannel: String,
+    val fc2RoomId: String
+)
 
 class AppPrefs(context: Context) {
     private val prefs: SharedPreferences =
@@ -107,6 +115,44 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_CHAT_ANON, true)
         set(value) = prefs.edit().putBoolean(KEY_CHAT_ANON, value).apply()
 
+    var autoTranslateHost: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_TRANSLATE_HOST, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_TRANSLATE_HOST, value).apply()
+
+    var bookmarks: List<ChannelBookmark>
+        get() {
+            val raw = prefs.getString(KEY_BOOKMARKS, null).orEmpty()
+            if (raw.isBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<ChannelBookmark>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val ch = o.optString("picarto_channel").trim()
+                    if (ch.isEmpty()) continue
+                    val room = o.optString("fc2_room_id").trim()
+                    val name = o.optString("name").trim().ifBlank { ch }
+                    out.add(ChannelBookmark(name, ch, room))
+                }
+                out
+            }.getOrDefault(emptyList())
+        }
+        set(value) {
+            val arr = JSONArray()
+            value.take(20).forEach { b ->
+                val ch = b.picartoChannel.trim()
+                if (ch.isNotEmpty()) {
+                    arr.put(
+                        JSONObject()
+                            .put("name", b.name.trim().ifBlank { ch })
+                            .put("picarto_channel", ch)
+                            .put("fc2_room_id", b.fc2RoomId.trim())
+                    )
+                }
+            }
+            prefs.edit().putString(KEY_BOOKMARKS, arr.toString()).apply()
+        }
+
     var chatNick: String
         get() = prefs.getString(KEY_CHAT_NICK, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_CHAT_NICK, value.trim()).apply()
@@ -134,6 +180,8 @@ class AppPrefs(context: Context) {
         private const val KEY_UI_LANG = "ui_lang"
         private const val KEY_CHAT_ANON = "chat_anonymous"
         private const val KEY_CHAT_NICK = "chat_nick"
+        private const val KEY_AUTO_TRANSLATE_HOST = "auto_translate_host"
+        private const val KEY_BOOKMARKS = "channel_bookmarks"
 
         const val DEFAULT_CHANNEL = "TakedaHiromitu01"
         const val DEFAULT_DOMAIN = "https://guangdongvideo.com"

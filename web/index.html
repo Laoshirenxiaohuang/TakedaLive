@@ -34,6 +34,9 @@
     </nav>
 
     <div class="rail-footer">
+      <button id="railBtnMini" type="button" class="rail-btn" onclick="toggleMiniMode()" data-i18n-title="nav.miniMode" title="迷你挂机小窗 (Alt+M)">
+        <i data-lucide="minimize"></i>
+      </button>
       <button id="railBtnTray" type="button" class="rail-btn" onclick="hideToTray()" data-i18n-title="nav.hideTray" title="最小化到托盘后台蹲播">
         <i data-lucide="minimize-2"></i>
       </button>
@@ -52,6 +55,10 @@
 
   <!-- ZONE 2: Main Studio Column -->
   <main class="main-col">
+    <button id="btnExitMini" type="button" class="mini-exit-btn" onclick="toggleMiniMode(false)" data-i18n-title="nav.exitMini" title="退出迷你模式 (Alt+M)">
+      <i data-lucide="maximize-2" class="lucide-sm"></i>
+      <span data-i18n="nav.exitMiniShort">还原窗口</span>
+    </button>
     <!-- Top Command Bar -->
     <header class="topbar">
       <div class="topbar-left">
@@ -66,13 +73,28 @@
         </button>
       </div>
 
-      <div class="omnibox">
-        <span class="omnibox-prefix">picarto.tv /</span>
-        <input id="channelInput" class="omnibox-input" value="TakedaHiromitu01" data-i18n-placeholder="header.channelPlaceholder" placeholder="频道名" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)switchChannel()">
-        <button type="button" class="btn btn-primary btn-sm btn-pill" onclick="switchChannel()">
-          <i data-lucide="refresh-cw" class="lucide-sm"></i>
-          <span data-i18n="header.switchRefresh">切换</span>
-        </button>
+      <div class="omnibox-wrap">
+        <div class="omnibox">
+          <span class="omnibox-prefix">picarto.tv /</span>
+          <input id="channelInput" class="omnibox-input" value="TakedaHiromitu01" data-i18n-placeholder="header.channelPlaceholder" placeholder="频道名" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)switchChannel()">
+          <button id="btnBookmarks" type="button" class="btn btn-ghost btn-icon btn-pill" onclick="toggleBookmarkPopover(event)" data-i18n-title="bm.title" title="频道与房间收藏">
+            <i data-lucide="bookmark" class="lucide-sm"></i>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm btn-pill" onclick="switchChannel()">
+            <i data-lucide="refresh-cw" class="lucide-sm"></i>
+            <span data-i18n="header.switchRefresh">切换</span>
+          </button>
+        </div>
+        <div id="bookmarkPopover" class="bookmark-popover" role="menu">
+          <div class="bm-head">
+            <span data-i18n="bm.title">频道与房间收藏</span>
+            <button type="button" class="btn btn-primary btn-sm btn-pill" onclick="saveCurrentBookmark()">
+              <i data-lucide="star" class="lucide-sm"></i>
+              <span data-i18n="bm.saveCurrent">收藏当前</span>
+            </button>
+          </div>
+          <div id="bookmarkList" class="bm-list"></div>
+        </div>
       </div>
 
       <div class="topbar-right">
@@ -166,6 +188,15 @@
             <span class="dot"></span>
             <span id="liveLatencyText" class="mono">LIVE</span>
           </button>
+          <button id="btnCanvasMenu" type="button" class="hud-pill hud-btn hud-icon" onclick="toggleCanvasPopover(event)" data-i18n-title="canvas.tools" title="画布工具">
+            <i data-lucide="sliders" class="lucide-sm"></i>
+          </button>
+          <button id="btnPip" type="button" class="hud-pill hud-btn hud-icon" onclick="togglePiP()" data-i18n-title="player.pipHint" title="画中画 (P)">
+            <i data-lucide="picture-in-picture-2" class="lucide-sm"></i>
+          </button>
+        </div>
+
+        <div id="canvasToolsPopover" class="canvas-tools-popover" onclick="event.stopPropagation()">
           <button id="btnCanvasFlip" type="button" class="hud-pill hud-btn hud-icon" onclick="toggleCanvasFlip()" data-i18n-title="canvas.flip" title="水平镜像">
             <i data-lucide="flip-horizontal-2" class="lucide-sm"></i>
           </button>
@@ -178,9 +209,6 @@
           <button id="btnCanvasReset" type="button" class="hud-pill hud-btn mono" onclick="resetCanvasTransform()" data-i18n-title="canvas.reset" title="重置画布">1.0x</button>
           <button id="btnCanvasZoomIn" type="button" class="hud-pill hud-btn hud-icon" onclick="adjustCanvasZoom(0.25)" data-i18n-title="canvas.zoomIn" title="放大画面">
             <i data-lucide="zoom-in" class="lucide-sm"></i>
-          </button>
-          <button id="btnPip" type="button" class="hud-pill hud-btn hud-icon" onclick="togglePiP()" data-i18n-title="player.pipHint" title="画中画 (P)">
-            <i data-lucide="picture-in-picture-2" class="lucide-sm"></i>
           </button>
         </div>
 
@@ -251,42 +279,58 @@
         </div>
       </div>
 
-      <!-- 4-Column Bento Telemetry Bar -->
-      <div class="card bento-telemetry">
-        <div id="teleStatusTile" class="tele-tile">
-          <div class="tele-label">
-            <i data-lucide="film" class="lucide-sm"></i>
-            <span data-i18n="tele.statusLabel">录制文件 / 状态</span>
+      <!-- Collapsible 4-Column Bento Telemetry Bar -->
+      <div id="telemetryCard" class="card bento-telemetry is-compact">
+        <div class="tele-compact-bar" onclick="toggleTelemetryExpand()">
+          <div class="tele-compact-left">
+            <span id="teleCompactDot" class="dot"></span>
+            <span id="teleCompactStatus" class="tele-compact-status" data-i18n="tele.idle">待机中</span>
+            <span class="meta-sep">·</span>
+            <span id="teleCompactSize" class="mono tele-compact-meta">0 B</span>
+            <span class="meta-sep">·</span>
+            <span id="teleCompactVault" class="tele-compact-meta tnum" data-i18n="tele.vaultEmpty">0 个文件</span>
           </div>
-          <div id="teleFile" class="tele-value is-file" data-i18n="tele.idle">待机中</div>
-          <div id="teleFileSub" class="tele-sub" data-i18n="tele.idleSub">等待手动或自动开播录制</div>
+          <button id="btnToggleTelemetry" type="button" class="btn btn-ghost btn-sm btn-pill" onclick="event.stopPropagation(); toggleTelemetryExpand()">
+            <span id="teleToggleLabel" data-i18n="tele.expand">详情</span>
+            <i data-lucide="chevron-up" class="lucide-sm tele-chevron"></i>
+          </button>
         </div>
-
-        <div id="teleSizeTile" class="tele-tile">
-          <div class="tele-label">
-            <i data-lucide="hard-drive" class="lucide-sm"></i>
-            <span data-i18n="tele.sizeLabel">录制文件大小</span>
+        <div class="bento-telemetry-grid">
+          <div id="teleStatusTile" class="tele-tile">
+            <div class="tele-label">
+              <i data-lucide="film" class="lucide-sm"></i>
+              <span data-i18n="tele.statusLabel">录制文件 / 状态</span>
+            </div>
+            <div id="teleFile" class="tele-value is-file" data-i18n="tele.idle">待机中</div>
+            <div id="teleFileSub" class="tele-sub" data-i18n="tele.idleSub">等待手动或自动开播录制</div>
           </div>
-          <div id="teleSize" class="tele-value mono is-size">0 B</div>
-          <div id="teleSizeSub" class="tele-sub" data-i18n="tele.sizeIdleSub">当前 / 最近录制体积</div>
-        </div>
 
-        <div class="tele-tile">
-          <div class="tele-label">
-            <i data-lucide="gauge" class="lucide-sm"></i>
-            <span data-i18n="tele.speedLabel">写入速率 &amp; 时长</span>
+          <div id="teleSizeTile" class="tele-tile">
+            <div class="tele-label">
+              <i data-lucide="hard-drive" class="lucide-sm"></i>
+              <span data-i18n="tele.sizeLabel">录制文件大小</span>
+            </div>
+            <div id="teleSize" class="tele-value mono is-size">0 B</div>
+            <div id="teleSizeSub" class="tele-sub" data-i18n="tele.sizeIdleSub">当前 / 最近录制体积</div>
           </div>
-          <div id="teleSpeed" class="tele-value mono">0 B/s</div>
-          <div id="teleDuration" class="tele-sub tnum">00:00:00 · 0.00 Mbps</div>
-        </div>
 
-        <div class="tele-tile is-clickable" onclick="switchView('vault')" data-i18n-title="nav.vault" title="录播库">
-          <div class="tele-label">
-            <i data-lucide="folder-archive" class="lucide-sm"></i>
-            <span data-i18n="tele.vaultLabel">录播总占用</span>
+          <div class="tele-tile">
+            <div class="tele-label">
+              <i data-lucide="gauge" class="lucide-sm"></i>
+              <span data-i18n="tele.speedLabel">写入速率 &amp; 时长</span>
+            </div>
+            <div id="teleSpeed" class="tele-value mono">0 B/s</div>
+            <div id="teleDuration" class="tele-sub tnum">00:00:00 · 0.00 Mbps</div>
           </div>
-          <div id="teleVaultSize" class="tele-value mono">0 B</div>
-          <div id="teleVaultCount" class="tele-sub" data-i18n="tele.vaultEmpty">0 个文件</div>
+
+          <div class="tele-tile is-clickable" onclick="switchView('vault')" data-i18n-title="nav.vault" title="录播库">
+            <div class="tele-label">
+              <i data-lucide="folder-archive" class="lucide-sm"></i>
+              <span data-i18n="tele.vaultLabel">录播总占用</span>
+            </div>
+            <div id="teleVaultSize" class="tele-value mono">0 B</div>
+            <div id="teleVaultCount" class="tele-sub" data-i18n="tele.vaultEmpty">0 个文件</div>
+          </div>
         </div>
       </div>
 
@@ -358,6 +402,12 @@
       </div>
 
       <div id="vaultPaneChat" class="card" style="display:none;">
+        <div class="vault-toolbar">
+          <div class="search-field">
+            <i data-lucide="search" class="lucide-sm" style="color:var(--text-muted);"></i>
+            <input id="chatLogSearchInput" type="text" data-i18n-placeholder="vault.searchPlaceholder" placeholder="搜索文件名..." oninput="renderChatLogs(lastChatLogs)">
+          </div>
+        </div>
         <div class="vault-table-wrap">
           <table class="vault-table">
             <thead>
@@ -647,6 +697,18 @@
           <button id="btnTestTranslate" type="button" class="btn btn-sm btn-pill" onclick="testTranslateSettings()" data-i18n="tr.testBtn">测试翻译</button>
         </div>
         <div id="translateTestResult" class="toggle-info-desc" style="margin-top:6px;display:none;"></div>
+        <div class="toggle-list" style="margin-top:10px;border-top:1px solid var(--border-subtle);padding-top:4px;">
+          <div class="toggle-row" style="padding:8px 0 2px;">
+            <div>
+              <div class="toggle-info-title" data-i18n="tr.autoHostTitle">自动翻译主播发言</div>
+              <div class="toggle-info-desc" data-i18n="tr.autoHostDesc">主播发送新消息时自动按当前界面语言翻译并显示在下方（不浪费 Token）</div>
+            </div>
+            <label class="rx-switch">
+              <input type="checkbox" id="chkAutoTranslateHost" onchange="syncAutoTranslateHostFrom(this); saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+            </label>
+          </div>
+        </div>
       </div>
 
       <!-- Software Update Card (minimal, fixed official repo) -->
@@ -654,7 +716,7 @@
         <div class="section-head" style="margin-bottom:4px;">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <div class="section-title" data-i18n="update.title">软件更新</div>
-            <span id="updateVersionPill" class="pill pill-xs mono">v1.2.1</span>
+            <span id="updateVersionPill" class="pill pill-xs mono">v1.3.0</span>
             <span id="updateStatusPill" class="pill pill-xs" data-i18n="update.statusIdle">待检查</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -708,6 +770,9 @@
             <span id="chatRoomPillText">#63167738</span>
             <i data-lucide="settings-2" class="lucide-sm"></i>
           </button>
+          <button type="button" id="btnChatSearch" class="btn btn-ghost btn-icon" onclick="toggleChatSearch()" data-i18n-title="chat.search" title="搜索聊天">
+            <i data-lucide="search" class="lucide-sm"></i>
+          </button>
           <button type="button" id="btnHostOnly" class="btn btn-ghost btn-icon" onclick="toggleHostOnlyFilter()" data-i18n-title="chat.hostOnlyOff" title="只看主播：已关闭">
             <i data-lucide="user-check" class="lucide-sm"></i>
           </button>
@@ -744,6 +809,14 @@
               <span class="rx-track"><span class="rx-thumb"></span></span>
               <span data-i18n="chat.autoSaveShort">自动保存</span>
             </label>
+            <label class="rx-switch rx-switch-chip">
+              <input type="checkbox" id="chkAutoTrHostDrawer" onchange="syncAutoTranslateHostFrom(this); saveSettings()">
+              <span class="rx-track"><span class="rx-thumb"></span></span>
+              <span data-i18n="tr.autoHostShort">自动译主播</span>
+            </label>
+          </div>
+          <div class="chat-drawer-save-row" style="border-top:none;padding-top:0;">
+            <span class="chat-status-line" data-i18n="chat.exportLabel">导出记录</span>
             <div class="chat-drawer-export-btns">
               <button type="button" class="btn btn-sm btn-pill" onclick="exportChatLog('txt')" data-i18n="chat.exportTxt">导出 TXT</button>
               <button type="button" class="btn btn-sm btn-pill" onclick="exportChatLog('json')" data-i18n="chat.exportJson">JSON</button>
@@ -755,10 +828,34 @@
         </div>
       </div>
 
+      <!-- Inline Chat Search Bar -->
+      <div id="chatSearchBar" class="chat-search-bar">
+        <i data-lucide="search" class="lucide-sm" style="color:var(--text-muted);"></i>
+        <input id="chatSearchInput" type="text" data-i18n-placeholder="chat.searchPlaceholder" placeholder="搜索昵称或消息..." oninput="onChatSearchInput()">
+        <button type="button" class="btn btn-ghost btn-icon" style="width:22px;height:22px;" onclick="clearChatSearch()" data-i18n-title="common.close" title="关闭">
+          <i data-lucide="x" class="lucide-sm"></i>
+        </button>
+      </div>
+
       <!-- Collapsible Pinned Broadcaster Notice -->
       <div id="chatRoomInfo" class="chat-notice" onclick="toggleRoomNotice()">
         <div id="chatRoomInfoText" class="chat-notice-text"></div>
         <span class="chat-notice-chevron"><i data-lucide="chevron-down" class="lucide-sm"></i></span>
+      </div>
+
+      <!-- Sticky Latest Host Message -->
+      <div id="chatHostSticky" class="chat-host-sticky" onclick="jumpToLatestHostMessage()">
+        <div class="host-sticky-body">
+          <div class="host-sticky-top">
+            <span class="chat-tag host" data-i18n="chat.hostBadge">主播</span>
+            <span id="chatHostStickyMeta" class="host-sticky-meta mono"></span>
+          </div>
+          <div id="chatHostStickyText" class="host-sticky-text"></div>
+          <div id="chatHostStickyTr" class="host-sticky-tr"></div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" style="width:22px;height:22px;flex-shrink:0;" onclick="event.stopPropagation(); dismissHostSticky()" data-i18n-title="common.close" title="关闭">
+          <i data-lucide="x" class="lucide-sm"></i>
+        </button>
       </div>
 
       <!-- Scrollable Feed + Jump to Latest -->
@@ -766,15 +863,23 @@
         <div id="chatMessages" class="chat-messages"></div>
         <button id="chatJumpBtn" type="button" class="chat-jump-btn" onclick="scrollChatToBottom()">
           <i data-lucide="arrow-down" class="lucide-sm"></i>
-          <span data-i18n="chat.jumpLatest">回到底部</span>
+          <span id="chatJumpText" data-i18n="chat.jumpLatest">回到底部</span>
         </button>
       </div>
 
       <!-- Unified Rounded Chat Composer -->
       <div class="chat-composer">
+        <div id="chatQuickPhrases" class="quick-phrases-bar">
+          <button type="button" class="phrase-chip" onclick="insertQuickPhrase('こんばんは')">こんばんは</button>
+          <button type="button" class="phrase-chip" onclick="insertQuickPhrase('お疲れ様です')">お疲れ様です</button>
+          <button type="button" class="phrase-chip" onclick="insertQuickPhrase('素敵です！')">素敵です！</button>
+          <button type="button" class="phrase-chip" onclick="insertQuickPhrase('かわいい！')">かわいい！</button>
+          <button type="button" class="phrase-chip" onclick="insertQuickPhrase('8888')">8888</button>
+          <button type="button" class="phrase-chip" onclick="insertQuickPhrase('初見です')">初見です</button>
+        </div>
         <div class="composer-card">
           <div class="composer-top">
-            <input id="chatInput" class="composer-input" type="text" data-i18n-placeholder="chat.inputPlaceholder" placeholder="发条弹幕聊聊吧，回车匿名发送..." onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229){event.preventDefault();sendChat();}">
+            <input id="chatInput" class="composer-input" type="text" data-i18n-placeholder="chat.inputPlaceholder" placeholder="发条弹幕聊聊吧，回车匿名发送..." onkeydown="handleChatInputKeydown(event)">
             <button id="btnSendChat" type="button" class="composer-send-btn" onclick="sendChat()" data-i18n-title="chat.send" title="发送">
               <i data-lucide="send" class="lucide-sm"></i>
             </button>
@@ -786,6 +891,13 @@
               <span data-i18n="chat.anonymousSend">匿名</span>
             </label>
             <input id="chatNick" class="nick-inline" value="匿名" data-i18n-placeholder="chat.nickPlaceholder" placeholder="昵称">
+            <button id="btnTranslateToJa" type="button" class="composer-tool-btn" onclick="translateComposerToJa()" data-i18n-title="chat.toJaHint" title="将输入框内容译为日语">
+              <i data-lucide="languages" class="lucide-sm"></i>
+              <span data-i18n="chat.toJa">译日</span>
+            </button>
+            <button id="btnQuickPhrases" type="button" class="composer-tool-btn is-icon" onclick="toggleQuickPhrases()" data-i18n-title="chat.phrasesHint" title="常用日语应援词">
+              <i data-lucide="smile" class="lucide-sm"></i>
+            </button>
             <span class="composer-hint" data-i18n="chat.enterHint">Enter 发送</span>
           </div>
         </div>

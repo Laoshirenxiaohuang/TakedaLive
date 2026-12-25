@@ -3,9 +3,11 @@ const LUCIDE_ICONS = {
   "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   "arrow-right-left": '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
   "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  "bookmark": '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
   "camera": '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
   "check": '<path d="M20 6 9 17l-5-5"/>',
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "chevron-up": '<path d="m18 15-6-6-6 6"/>',
   "circle-dot": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
   "cpu": '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
   "download": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
@@ -19,6 +21,8 @@ const LUCIDE_ICONS = {
   "gauge": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   "hard-drive": '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
   "image": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  "maximize-2": '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>',
+  "minimize": '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>',
   "minimize-2": '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>',
   "moon": '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   "picture-in-picture-2": '<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>',
@@ -33,9 +37,12 @@ const LUCIDE_ICONS = {
   "search": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   "send": '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
   "settings-2": '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  "sliders": '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>',
   "sliders-horizontal": '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  "smile": '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>',
   "sparkles": '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
   "square": '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+  "star": '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   "trash-2": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
   "tv": '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>',
@@ -119,6 +126,17 @@ let chatHistoryCache = [];
 let chatAutoScroll = true;
 let hostOnlyFilter = false;
 let copySnapToClipboard = true;
+let autoTranslateHost = false;
+let channelBookmarks = [];
+let chatSearchQuery = '';
+let unreadChatCount = 0;
+let latestHostMsg = null;
+let dismissedHostMsgId = null;
+let sentChatHistory = [];
+let sentChatIdx = -1;
+let telemetryManualExpanded = false;
+let hudIdleTimer = null;
+let miniMode = localStorage.getItem('takedalive_mini_mode') === '1';
 const chatTranslateCache = new Map();
 const chatTranslatePending = new Set();
 const chatTranslateOpen = new Map();
@@ -272,6 +290,10 @@ function setLang(lang, persist = true) {
   renderAlwaysOnTop(alwaysOnTopState);
   renderHostSoundUI();
   renderHostOnlyUI();
+  renderBookmarks();
+  updateJumpButtonText();
+  renderHostSticky();
+  updateTelemetryCompactState();
   if (lastUpdateState) renderUpdateState(lastUpdateState);
   updateVaultSummary();
   if (lastChatState) renderChatState(lastChatState);
@@ -485,20 +507,333 @@ function scrollChatToBottom() {
   const box = document.getElementById('chatMessages');
   box.scrollTop = box.scrollHeight;
   chatAutoScroll = true;
+  unreadChatCount = 0;
+  updateJumpButtonText();
   document.getElementById('chatJumpBtn').classList.remove('show');
+}
+
+function updateJumpButtonText() {
+  const span = document.getElementById('chatJumpText');
+  if (!span) return;
+  span.textContent = unreadChatCount > 0
+    ? t('chat.jumpUnread', { count: unreadChatCount })
+    : t('chat.jumpLatest');
+}
+
+function toggleMiniMode(forceState) {
+  miniMode = typeof forceState === 'boolean' ? forceState : !miniMode;
+  const shell = document.getElementById('appShell');
+  if (shell) shell.classList.toggle('mini-mode', miniMode);
+  const btn = document.getElementById('railBtnMini');
+  if (btn) btn.classList.toggle('active', miniMode);
+  localStorage.setItem('takedalive_mini_mode', miniMode ? '1' : '0');
+}
+
+function toggleTelemetryExpand() {
+  telemetryManualExpanded = !telemetryManualExpanded;
+  updateTelemetryCompactState();
+}
+
+function updateTelemetryCompactState() {
+  const card = document.getElementById('telemetryCard');
+  const label = document.getElementById('teleToggleLabel');
+  if (!card) return;
+  const recording = !!(lastRecorder && lastRecorder.is_recording);
+  const compact = !recording && !telemetryManualExpanded;
+  card.classList.toggle('is-compact', compact);
+  card.classList.toggle('is-recording', recording);
+  if (label) label.textContent = compact ? t('tele.expand') : t('tele.collapse');
+}
+
+function toggleCanvasPopover(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = document.getElementById('canvasToolsPopover');
+  const stage = document.getElementById('playerStage');
+  if (!pop) return;
+  const open = !pop.classList.contains('show');
+  pop.classList.toggle('show', open);
+  if (stage) {
+    stage.classList.toggle('popover-open', open);
+    if (open) stage.classList.remove('hud-idle');
+  }
+}
+
+function closeCanvasPopover() {
+  const pop = document.getElementById('canvasToolsPopover');
+  const stage = document.getElementById('playerStage');
+  if (pop) pop.classList.remove('show');
+  if (stage) stage.classList.remove('popover-open');
+}
+
+function initHudAutoHide() {
+  const stage = document.getElementById('playerStage');
+  if (!stage) return;
+  const wake = () => {
+    stage.classList.remove('hud-idle');
+    clearTimeout(hudIdleTimer);
+    hudIdleTimer = setTimeout(() => {
+      if (!stage.classList.contains('popover-open')) {
+        stage.classList.add('hud-idle');
+      }
+    }, 2500);
+  };
+  ['mousemove', 'pointerdown', 'mouseenter'].forEach(ev => stage.addEventListener(ev, wake, { passive: true }));
+  stage.addEventListener('mouseleave', () => {
+    if (!stage.classList.contains('popover-open')) stage.classList.add('hud-idle');
+  });
+  wake();
+}
+
+function toggleBookmarkPopover(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = document.getElementById('bookmarkPopover');
+  if (!pop) return;
+  const open = !pop.classList.contains('show');
+  if (open) renderBookmarks();
+  pop.classList.toggle('show', open);
+}
+
+function closeBookmarkPopover() {
+  const pop = document.getElementById('bookmarkPopover');
+  if (pop) pop.classList.remove('show');
+}
+
+function renderBookmarks() {
+  const box = document.getElementById('bookmarkList');
+  if (!box) return;
+  if (!channelBookmarks.length) {
+    box.innerHTML = `<div class="bm-empty">${esc(t('bm.empty'))}</div>`;
+    return;
+  }
+  box.innerHTML = channelBookmarks.map((b, idx) => `
+    <div class="bm-item" onclick="applyBookmark(${idx})">
+      <div class="bm-item-main">
+        <div class="bm-item-name">${esc(b.name || b.picarto_channel)}</div>
+        <div class="bm-item-sub mono">picarto.tv/${esc(b.picarto_channel)}${b.fc2_room_id ? ' · #' + esc(b.fc2_room_id) : ''}</div>
+      </div>
+      <button type="button" class="btn btn-danger-ghost btn-icon" style="width:24px;height:24px;" onclick="event.stopPropagation(); deleteBookmark(${idx})" title="${esc(t('bm.delete'))}">
+        <i data-lucide="trash-2" class="lucide-sm"></i>
+      </button>
+    </div>
+  `).join('');
+  refreshIcons();
+}
+
+async function persistBookmarks() {
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookmarks: channelBookmarks })
+  }).catch(() => {});
+}
+
+async function saveCurrentBookmark() {
+  const ch = (document.getElementById('channelInput')?.value || '').trim();
+  const room = (document.getElementById('chatRoomInput')?.value || '').trim();
+  if (!ch) return;
+  const idx = channelBookmarks.findIndex(b => b.picarto_channel.toLowerCase() === ch.toLowerCase() && b.fc2_room_id === room);
+  const entry = { name: ch, picarto_channel: ch, fc2_room_id: room };
+  if (idx >= 0) channelBookmarks[idx] = entry;
+  else channelBookmarks.unshift(entry);
+  if (channelBookmarks.length > 20) channelBookmarks.length = 20;
+  renderBookmarks();
+  await persistBookmarks();
+  toast(t('bm.saved', { channel: ch }));
+}
+
+async function deleteBookmark(idx) {
+  channelBookmarks.splice(idx, 1);
+  renderBookmarks();
+  await persistBookmarks();
+}
+
+async function applyBookmark(idx) {
+  const b = channelBookmarks[idx];
+  if (!b) return;
+  closeBookmarkPopover();
+  document.getElementById('channelInput').value = b.picarto_channel;
+  await switchChannel();
+  if (b.fc2_room_id) {
+    document.getElementById('chatRoomInput').value = b.fc2_room_id;
+    await switchChatRoom();
+  }
+  toast(t('bm.switched', { channel: b.picarto_channel, room: b.fc2_room_id || '-' }));
+}
+
+function syncAutoTranslateHostFrom(el) {
+  autoTranslateHost = !!el.checked;
+  const a = document.getElementById('chkAutoTranslateHost');
+  const b = document.getElementById('chkAutoTrHostDrawer');
+  if (a) a.checked = autoTranslateHost;
+  if (b) b.checked = autoTranslateHost;
+}
+
+function canAutoTranslate() {
+  const url = (document.getElementById('translateApiUrlInput')?.value || '').trim().toLowerCase();
+  const key = (document.getElementById('translateApiKeyInput')?.value || '').trim();
+  if (key) return true;
+  return url.includes('localhost') || url.includes('127.0.0.1') || url.includes('192.168.') || url.includes('10.');
+}
+
+function toggleChatSearch() {
+  const bar = document.getElementById('chatSearchBar');
+  const btn = document.getElementById('btnChatSearch');
+  if (!bar) return;
+  const open = !bar.classList.contains('show');
+  bar.classList.toggle('show', open);
+  if (btn) btn.classList.toggle('is-active', open);
+  if (open) {
+    const inp = document.getElementById('chatSearchInput');
+    if (inp) inp.focus();
+  } else {
+    clearChatSearch();
+  }
+}
+
+function onChatSearchInput() {
+  chatSearchQuery = (document.getElementById('chatSearchInput')?.value || '').trim().toLowerCase();
+  rerenderChatHistory();
+}
+
+function clearChatSearch() {
+  const inp = document.getElementById('chatSearchInput');
+  if (inp) inp.value = '';
+  chatSearchQuery = '';
+  const bar = document.getElementById('chatSearchBar');
+  const btn = document.getElementById('btnChatSearch');
+  if (bar) bar.classList.remove('show');
+  if (btn) btn.classList.remove('is-active');
+  rerenderChatHistory();
+}
+
+function renderHostSticky() {
+  const box = document.getElementById('chatHostSticky');
+  if (!box) return;
+  if (!latestHostMsg || latestHostMsg.id === dismissedHostMsgId) {
+    box.classList.remove('show');
+    return;
+  }
+  box.classList.add('show');
+  const meta = document.getElementById('chatHostStickyMeta');
+  const txt = document.getElementById('chatHostStickyText');
+  const tr = document.getElementById('chatHostStickyTr');
+  if (meta) meta.textContent = latestHostMsg.timestamp || '';
+  if (txt) txt.textContent = latestHostMsg.text || '';
+  if (tr) {
+    const lang = currentLang === 'en' ? 'en' : 'zh';
+    const cached = chatTranslateCache.get(`${lang}|${latestHostMsg.text}`);
+    if (cached) {
+      tr.textContent = cached;
+      tr.classList.add('show');
+    } else {
+      tr.textContent = '';
+      tr.classList.remove('show');
+    }
+  }
+}
+
+function dismissHostSticky() {
+  if (latestHostMsg) dismissedHostMsgId = latestHostMsg.id;
+  renderHostSticky();
+}
+
+function jumpToLatestHostMessage() {
+  if (!latestHostMsg) return;
+  const target = document.querySelector(`.chat-row[data-msg-id="${CSS.escape(String(latestHostMsg.id))}"]`);
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.remove('is-host-ping');
+    void target.offsetWidth;
+    target.classList.add('is-host-ping');
+  }
+}
+
+function toggleQuickPhrases() {
+  const bar = document.getElementById('chatQuickPhrases');
+  const btn = document.getElementById('btnQuickPhrases');
+  if (!bar) return;
+  const open = !bar.classList.contains('show');
+  bar.classList.toggle('show', open);
+  if (btn) btn.classList.toggle('is-active', open);
+}
+
+function insertQuickPhrase(phrase) {
+  const inp = document.getElementById('chatInput');
+  if (!inp) return;
+  const cur = inp.value.trim();
+  inp.value = cur ? `${cur} ${phrase}` : phrase;
+  inp.focus();
+}
+
+function handleChatInputKeydown(e) {
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    sendChat();
+    return;
+  }
+  const inp = e.target;
+  if (e.key === 'ArrowUp' && sentChatHistory.length > 0) {
+    e.preventDefault();
+    if (sentChatIdx < sentChatHistory.length - 1) sentChatIdx++;
+    inp.value = sentChatHistory[sentChatHistory.length - 1 - sentChatIdx] || '';
+  } else if (e.key === 'ArrowDown' && sentChatIdx >= 0) {
+    e.preventDefault();
+    sentChatIdx--;
+    inp.value = sentChatIdx >= 0 ? (sentChatHistory[sentChatHistory.length - 1 - sentChatIdx] || '') : '';
+  }
+}
+
+async function translateComposerToJa() {
+  const inp = document.getElementById('chatInput');
+  const btn = document.getElementById('btnTranslateToJa');
+  if (!inp) return;
+  const raw = inp.value.trim();
+  if (!raw) {
+    toast(t('chat.toJaEmpty'));
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/chat/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: raw, target_lang: 'ja' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.translated) {
+      inp.value = data.translated;
+      inp.focus();
+      toast(t('chat.toJaDone'));
+    } else {
+      toast(localizeError(data.error) || t('chat.trErrFailed', { err: res.status }));
+    }
+  } catch (e) {
+    toast(t('chat.trErrFailed', { err: (e && e.message) || '' }));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 /* Bootstrap */
 async function bootstrap() {
   setTheme(currentTheme);
   initChatResizer();
+  initHudAutoHide();
+  toggleMiniMode(miniMode);
   const collapsed = localStorage.getItem('takedalive_chat_collapsed') === '1';
   toggleChatDock(collapsed);
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.omnibox-wrap')) closeBookmarkPopover();
+    if (!e.target.closest('#canvasToolsPopover') && !e.target.closest('#btnCanvasMenu')) closeCanvasPopover();
+  });
 
   const feed = document.getElementById('chatMessages');
   feed.addEventListener('scroll', () => {
     const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
     chatAutoScroll = dist < 48;
+    if (chatAutoScroll) unreadChatCount = 0;
+    updateJumpButtonText();
     document.getElementById('chatJumpBtn').classList.toggle('show', !chatAutoScroll && chatHistoryCache.length > 0);
   });
 
@@ -509,6 +844,9 @@ async function bootstrap() {
     if (e.altKey && (e.key === 'c' || e.key === 'C')) {
       e.preventDefault();
       toggleChatDock();
+    } else if (e.altKey && (e.key === 'm' || e.key === 'M')) {
+      e.preventDefault();
+      toggleMiniMode();
     } else if (e.altKey && (e.key === 's' || e.key === 'S')) {
       e.preventDefault();
       takeSnapshot();
@@ -518,6 +856,8 @@ async function bootstrap() {
     } else if (e.key === 'Escape') {
       closeLightbox();
       closeChatLogModal();
+      closeCanvasPopover();
+      closeBookmarkPopover();
     } else if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && currentView === 'live') {
       const video = document.getElementById('videoPlayer');
       if (e.code === 'Space') {
@@ -589,6 +929,13 @@ async function bootstrap() {
     copySnapToClipboard = data.config.copy_snapshot_to_clipboard !== false;
     const chkClip = document.getElementById('chkCopySnapClipboard');
     if (chkClip) chkClip.checked = copySnapToClipboard;
+    autoTranslateHost = !!data.config.auto_translate_host;
+    const chkAth = document.getElementById('chkAutoTranslateHost');
+    if (chkAth) chkAth.checked = autoTranslateHost;
+    const chkAthD = document.getElementById('chkAutoTrHostDrawer');
+    if (chkAthD) chkAthD.checked = autoTranslateHost;
+    channelBookmarks = Array.isArray(data.config.bookmarks) ? data.config.bookmarks : [];
+    renderBookmarks();
     const urlInput = document.getElementById('translateApiUrlInput');
     if (urlInput && typeof data.config.translate_api_url === 'string') urlInput.value = data.config.translate_api_url;
     const modelInput = document.getElementById('translateModelInput');
@@ -1039,6 +1386,9 @@ function renderRecorder(r) {
   const teleSpeed = document.getElementById('teleSpeed');
   const teleDuration = document.getElementById('teleDuration');
   const errLine = document.getElementById('recErrorLine');
+  const compactDot = document.getElementById('teleCompactDot');
+  const compactStatus = document.getElementById('teleCompactStatus');
+  const compactSize = document.getElementById('teleCompactSize');
 
   const bps = Number(r.bytes_per_sec || 0);
   const mbps = ((bps * 8) / 1_000_000).toFixed(2);
@@ -1057,6 +1407,9 @@ function renderRecorder(r) {
     teleSizeSub.textContent = t('tele.sizeLiveSub');
     teleSpeed.textContent = `${fmtBytes(bps)}/s`;
     teleDuration.textContent = `${fmtTime(r.elapsed_secs)} · ${mbps} Mbps`;
+    if (compactDot) compactDot.className = 'dot red';
+    if (compactStatus) compactStatus.textContent = `REC ${fmtTime(r.elapsed_secs)}`;
+    if (compactSize) compactSize.textContent = fmtBytes(r.bytes_written);
   } else {
     badge.style.display = 'none';
     btnStart.style.display = 'inline-flex';
@@ -1075,7 +1428,11 @@ function renderRecorder(r) {
     teleSizeSub.textContent = t('tele.sizeIdleSub');
     teleSpeed.textContent = '0 B/s';
     teleDuration.textContent = `${fmtTime(r.elapsed_secs)} · 0.00 Mbps`;
+    if (compactDot) compactDot.className = 'dot';
+    if (compactStatus) compactStatus.textContent = r.output_file || t('tele.idle');
+    if (compactSize) compactSize.textContent = fmtBytes(r.bytes_written);
   }
+  updateTelemetryCompactState();
 
   if (r.last_error) {
     errLine.classList.add('show');
@@ -1377,6 +1734,8 @@ async function saveSettings() {
     weak_network_mode: weakNetworkMode,
     auto_check_update: document.getElementById('chkAutoCheckUpdate').checked,
     copy_snapshot_to_clipboard: copySnapToClipboard,
+    auto_translate_host: autoTranslateHost,
+    bookmarks: channelBookmarks,
     compression: {
       backend: selectedBackend,
       codec: selectedCodec,
@@ -1568,17 +1927,21 @@ function renderChatLogs(list) {
   updateVaultSummary();
   const tb = document.getElementById('chatLogsTableBody');
   if (!tb) return;
-  if (!lastChatLogs.length) {
-    tb.innerHTML = `<tr><td colspan="4" class="vault-empty"><div class="vault-empty-icon"><i data-lucide="file-text" class="lucide-lg"></i></div><div>${esc(t('chatlog.empty'))}</div></td></tr>`;
+  const query = (document.getElementById('chatLogSearchInput')?.value || '').trim().toLowerCase();
+  const filtered = query
+    ? lastChatLogs.filter(item => (item.file_name || '').toLowerCase().includes(query))
+    : lastChatLogs;
+  if (!filtered.length) {
+    tb.innerHTML = `<tr><td colspan="4" class="vault-empty"><div class="vault-empty-icon"><i data-lucide="file-text" class="lucide-lg"></i></div><div>${esc(lastChatLogs.length ? t('rec.emptyFiltered') : t('chatlog.empty'))}</div></td></tr>`;
     refreshIcons();
     return;
   }
-  tb.innerHTML = lastChatLogs.map(item => `
+  tb.innerHTML = filtered.map(item => `
     <tr>
       <td>
         <div class="file-cell">
           <span class="pill pill-xs ${item.format === 'json' ? 'is-amber' : 'is-hw'}">${esc((item.format || 'txt').toUpperCase())}</span>
-          <span class="file-name">${esc(item.file_name)}</span>
+          <span class="file-name" title="${esc(item.file_name)}">${esc(item.file_name)}</span>
         </div>
       </td>
       <td><span class="pill pill-xs mono">${fmtBytes(item.size_bytes)}</span></td>
@@ -1741,6 +2104,8 @@ function renderRecordings(list) {
 
   document.getElementById('teleVaultSize').textContent = fmtBytes(totalBytes);
   document.getElementById('teleVaultCount').textContent = t('tele.vaultFiles', { count });
+  const compactVault = document.getElementById('teleCompactVault');
+  if (compactVault) compactVault.textContent = t('tele.vaultFiles', { count });
   updateVaultSummary();
 
   const railBadge = document.getElementById('railVaultBadge');
@@ -1768,7 +2133,7 @@ function renderRecordings(list) {
       <td>
         <div class="file-cell">
           <span class="pill pill-xs ${item.is_raw ? 'is-amber' : 'is-live'}">${item.is_raw ? 'RAW' : 'MP4'}</span>
-          <span class="file-name">${esc(item.file_name)}</span>
+          <span class="file-name" title="${esc(item.file_name)}">${esc(item.file_name)}</span>
         </div>
       </td>
       <td><span class="pill pill-xs mono">${fmtBytes(item.size_bytes)}</span></td>
@@ -1835,6 +2200,7 @@ function renderChatState(st) {
 
 function renderChatRowElement(m) {
   const div = document.createElement('div');
+  if (m.id !== undefined && m.id !== null) div.setAttribute('data-msg-id', String(m.id));
   if (m.sys_code === 'connected') {
     div.className = 'chat-row is-sys';
     div.innerHTML = `<span class="chat-time mono">${esc(m.timestamp)}</span><strong>${esc(t('chat.sysUser'))}:</strong> ${esc(t('chat.sysConnected', { room: m.sys_arg || '' }))}`;
@@ -1896,8 +2262,12 @@ function renderChatRowElement(m) {
 }
 
 function matchesHostOnly(m) {
-  if (!hostOnlyFilter) return true;
-  return isHostMessage(m) || m.sys_code === 'admin_notice';
+  if (hostOnlyFilter && !(isHostMessage(m) || m.sys_code === 'admin_notice')) return false;
+  if (chatSearchQuery) {
+    const hay = `${m.user_name || ''} ${m.text || ''}`.toLowerCase();
+    if (!hay.includes(chatSearchQuery)) return false;
+  }
+  return true;
 }
 
 function renderHostOnlyUI() {
@@ -1918,10 +2288,10 @@ function rerenderChatHistory() {
   const box = document.getElementById('chatMessages');
   box.innerHTML = '';
   const visible = chatHistoryCache.filter(matchesHostOnly);
-  if (hostOnlyFilter && visible.length === 0) {
+  if (visible.length === 0 && (hostOnlyFilter || chatSearchQuery)) {
     const empty = document.createElement('div');
     empty.className = 'chat-filter-empty';
-    empty.textContent = t('chat.hostOnlyEmpty');
+    empty.textContent = chatSearchQuery ? t('chat.searchEmpty') : t('chat.hostOnlyEmpty');
     box.appendChild(empty);
     return;
   }
@@ -1934,6 +2304,10 @@ function appendChatMessage(m, animate = true) {
   chatHistoryCache.push(m);
   while (chatHistoryCache.length > 300) chatHistoryCache.shift();
   const isHost = isHostMessage(m);
+  if (isHost) {
+    latestHostMsg = m;
+    renderHostSticky();
+  }
   if (animate && isHost && hostMsgSoundEnabled) {
     playHostChime(false);
   }
@@ -1946,10 +2320,15 @@ function appendChatMessage(m, animate = true) {
   if (animate && isHost) row.classList.add('is-host-ping');
   box.appendChild(row);
   refreshIcons();
+  if (animate && isHost && autoTranslateHost && canAutoTranslate()) {
+    translateChatRow(m, row);
+  }
   while (box.children.length > 300) box.removeChild(box.firstChild);
   if (chatAutoScroll) {
     box.scrollTop = box.scrollHeight;
   } else {
+    if (animate) unreadChatCount++;
+    updateJumpButtonText();
     document.getElementById('chatJumpBtn').classList.add('show');
   }
 }
@@ -1998,6 +2377,7 @@ async function translateChatRow(m, rowEl) {
       trBox.classList.remove('is-loading', 'is-error');
       trBox.classList.add('show');
       if (trBtn) trBtn.classList.add('is-active');
+      if (latestHostMsg && latestHostMsg.id === m.id) renderHostSticky();
     } else {
       const msg = localizeError(data.error) || t('chat.trErrFailed', { err: res.status });
       trBox.textContent = msg;
@@ -2107,12 +2487,15 @@ function applyCanvasTransform() {
   const btnRot = document.getElementById('btnCanvasRotate');
   if (btnRot) btnRot.classList.toggle('is-active', rotateDeg !== 0);
   const btnReset = document.getElementById('btnCanvasReset');
+  const isTransformed = zoom !== 1.0 || flipH || rotateDeg !== 0;
   if (btnReset) {
     const parts = [`${zoom.toFixed(1)}x`];
     if (rotateDeg !== 0) parts.push(`${rotateDeg}°`);
     btnReset.textContent = parts.join(' ');
-    btnReset.classList.toggle('is-active', zoom !== 1.0 || flipH || rotateDeg !== 0);
+    btnReset.classList.toggle('is-active', isTransformed);
   }
+  const btnMenu = document.getElementById('btnCanvasMenu');
+  if (btnMenu) btnMenu.classList.toggle('is-active', isTransformed);
 }
 
 function toggleCanvasFlip() {
@@ -2212,6 +2595,11 @@ async function sendChat() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
+      if (sentChatHistory[sentChatHistory.length - 1] !== text) {
+        sentChatHistory.push(text);
+        if (sentChatHistory.length > 30) sentChatHistory.shift();
+      }
+      sentChatIdx = -1;
       input.value = '';
     } else {
       toast(localizeError(data.error) || `${t('toast.sendFailed')} (${res.status})`);

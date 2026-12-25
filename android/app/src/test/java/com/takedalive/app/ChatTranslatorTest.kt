@@ -40,6 +40,15 @@ class ChatTranslatorTest {
         )
         assertFalse(openai.has("thinking"))
         assertTrue(openai.getJSONArray("messages").getJSONObject(0).getString("content").contains("English"))
+
+        val ja = ChatTranslator.buildPayload(
+            "https://api.openai.com/v1/chat/completions",
+            "gpt-4o-mini",
+            "晚上好",
+            "ja"
+        )
+        assertTrue(ja.getJSONArray("messages").getJSONObject(0).getString("content").contains("日本語"))
+        assertEquals("ja", ChatTranslator.normalizeTargetLang("JP"))
     }
 
     @Test
@@ -61,7 +70,9 @@ class ChatTranslatorTest {
     fun cacheStoresByEndpointModelAndLang() {
         ChatTranslator.putCached("https://a/v1/chat/completions", "m1", "zh", "テスト", "测试")
         ChatTranslator.putCached("https://a/v1/chat/completions", "m1", "en", "テスト", "test")
+        ChatTranslator.putCached("https://a/v1/chat/completions", "m1", "ja", "测试", "テスト")
         assertEquals("测试", ChatTranslator.getCached("https://a/v1/chat/completions", "m1", "zh", "テスト"))
         assertEquals("test", ChatTranslator.getCached("https://a/v1/chat/completions", "m1", "en", "テスト"))
+        assertEquals("テスト", ChatTranslator.getCached("https://a/v1/chat/completions", "m1", "ja", "测试"))
     }
 }

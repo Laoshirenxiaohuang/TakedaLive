@@ -161,4 +161,24 @@
     <string name="settings_tr_model_hint">模型名（如 glm-4.7-flash）</string>
     <string name="settings_tr_hint">API Key（本地接口可留空）</string>
     <string name="toast_tr_key_saved">翻译接口配置已保存</string>
+    <string name="canvas_tools">画布</string>
+    <string name="canvas_reset">重置画布</string>
+    <string name="chat_search">搜索聊天</string>
+    <string name="chat_search_hint">搜索昵称或消息...</string>
+    <string name="chat_jump_unread">%1$d 条新消息</string>
+    <string name="chat_to_ja">译日</string>
+    <string name="chat_to_ja_done">已译为日语，确认后发送</string>
+    <string name="chat_to_ja_empty">请先输入内容</string>
+    <string name="chat_phrases">快捷短语</string>
+    <string name="chat_copy_orig">复制原文</string>
+    <string name="chat_copy_tr">复制译文</string>
+    <string name="chat_hide_tr">隐藏译文</string>
+    <string name="settings_auto_tr_host">自动翻译主播发言</string>
+    <string name="settings_auto_tr_host_desc">主播发新消息时自动按界面语言翻译</string>
+    <string name="bm_title">频道收藏</string>
+    <string name="bm_save_current">收藏当前</string>
+    <string name="bm_empty">暂无收藏，可保存当前频道与房间</string>
+    <string name="bm_saved">已收藏 %1$s</string>
+    <string name="bm_switched">已切换至 %1$s / #%2$s</string>
+    <string name="chat_drawer_toggle">聊天抽屉</string>
 </resources>

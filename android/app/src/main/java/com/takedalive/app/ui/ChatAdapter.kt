@@ -11,7 +11,6 @@ import android.text.style.TypefaceSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -29,7 +28,8 @@ sealed class MsgTranslation {
 }
 
 class ChatAdapter(
-    private val onTranslateClick: (ChatMessage) -> Unit
+    private val onRowClick: (ChatMessage, View) -> Unit,
+    private val onTranslationClick: (ChatMessage) -> Unit
 ) : ListAdapter<ChatMessage, ChatAdapter.VH>(DIFF) {
     var hostName: String = ""
     private val translationStates = HashMap<String, MsgTranslation>()
@@ -51,7 +51,6 @@ class ChatAdapter(
     class VH(root: View) : RecyclerView.ViewHolder(root) {
         val rowRoot: LinearLayout = root.findViewById(R.id.chatRowRoot)
         val tv: TextView = root.findViewById(R.id.tvChatLine)
-        val btnTr: ImageButton = root.findViewById(R.id.btnTranslateMsg)
         val tvTr: TextView = root.findViewById(R.id.tvChatTranslation)
     }
 
@@ -90,23 +89,23 @@ class ChatAdapter(
             RelativeSizeSpan(0.84f)
         )
 
+        var canInteract = true
         when {
             msg.sysCode == "connected" -> {
                 holder.rowRoot.setBackgroundResource(R.drawable.bg_chat_row_sys)
-                holder.btnTr.visibility = View.GONE
+                canInteract = false
                 holder.tvTr.visibility = View.GONE
                 appendStyled("${ctx.getString(R.string.chat_sys_user)}: ", ForegroundColorSpan(accentInk), StyleSpan(Typeface.BOLD))
                 appendStyled(ctx.getString(R.string.chat_sys_connected, msg.sysArg.orEmpty()), ForegroundColorSpan(secondaryColor))
             }
             msg.sysCode == "admin_notice" -> {
                 holder.rowRoot.setBackgroundResource(R.drawable.bg_chat_row_sys)
-                holder.btnTr.visibility = View.VISIBLE
                 appendStyled("${ctx.getString(R.string.chat_admin_notice)}: ", ForegroundColorSpan(accentInk), StyleSpan(Typeface.BOLD))
                 appendStyled(msg.text, ForegroundColorSpan(secondaryColor))
             }
             msg.isSystem -> {
                 holder.rowRoot.setBackgroundResource(R.drawable.bg_chat_row_sys)
-                holder.btnTr.visibility = View.GONE
+                canInteract = false
                 holder.tvTr.visibility = View.GONE
                 appendStyled("${msg.userName}: ", ForegroundColorSpan(accentInk), StyleSpan(Typeface.BOLD))
                 appendStyled(msg.text, ForegroundColorSpan(secondaryColor))
@@ -118,7 +117,6 @@ class ChatAdapter(
                 } else {
                     holder.rowRoot.setBackgroundColor(Color.TRANSPARENT)
                 }
-                holder.btnTr.visibility = View.VISIBLE
 
                 if (isHost) {
                     val span = RoundedBadgeSpan(
@@ -152,33 +150,34 @@ class ChatAdapter(
 
         holder.tv.text = sb
 
-        if (holder.btnTr.visibility == View.VISIBLE) {
+        if (canInteract) {
+            holder.rowRoot.setOnClickListener { onRowClick(msg, holder.rowRoot) }
+            holder.tvTr.setOnClickListener { onTranslationClick(msg) }
             val st = translationStates[msg.id]
-            holder.btnTr.setOnClickListener { onTranslateClick(msg) }
             when (st) {
                 is MsgTranslation.Loading -> {
-                    holder.btnTr.setColorFilter(accentInk)
                     holder.tvTr.visibility = View.VISIBLE
                     holder.tvTr.setTextColor(secondaryColor)
                     holder.tvTr.text = ctx.getString(R.string.chat_translating)
                 }
                 is MsgTranslation.Done -> {
-                    holder.btnTr.setColorFilter(accentInk)
                     holder.tvTr.visibility = View.VISIBLE
                     holder.tvTr.setTextColor(primaryColor)
                     holder.tvTr.text = st.text
                 }
                 is MsgTranslation.Error -> {
-                    holder.btnTr.setColorFilter(dangerInk)
                     holder.tvTr.visibility = View.VISIBLE
                     holder.tvTr.setTextColor(dangerInk)
                     holder.tvTr.text = st.message
                 }
                 null -> {
-                    holder.btnTr.setColorFilter(mutedColor)
                     holder.tvTr.visibility = View.GONE
                 }
             }
+        } else {
+            holder.rowRoot.setOnClickListener(null)
+            holder.tvTr.setOnClickListener(null)
+            holder.tvTr.visibility = View.GONE
         }
     }
 

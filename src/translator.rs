@@ -14,6 +14,8 @@ pub const BUILTIN_PROMPT_ZH: &str = "你是专业且熟悉画师直播间语境�
 
 pub const BUILTIN_PROMPT_EN: &str = "You are a real-time translator specialized in artist livestream chatrooms. Translate the user's chat message into concise, natural English. Accurately render Japanese/Chinese drawing and streaming slang (e.g., ラクガキ=doodle/sketching, 配信=stream, お疲れ様=good work/thanks for streaming, 草/www=lol, 8888=applause, 神絵師=amazing artist, 初見=first-time viewer). Preserve tone, emoticons, and names. Output only the translation with no explanations, prefixes, or surrounding quotes.";
 
+pub const BUILTIN_PROMPT_JA: &str = "あなたは絵師のライブ配信チャットに詳しいリアルタイム翻訳エンジンです。入力されたコメント（中国語・英語など）を、日本の配信チャットで自然で簡潔な日本語に翻訳してください。丁寧で親しみやすいトーンと顔文字・人名を保ち、説明・前置き・余計な引用符を付けず翻訳文のみを出力してください。";
+
 pub struct ChatTranslator {
     http: Client,
     cache: Arc<RwLock<HashMap<String, String>>>,
@@ -49,11 +51,7 @@ impl ChatTranslator {
         if cleaned.is_empty() {
             return Err(anyhow!("TRANSLATE_EMPTY"));
         }
-        let lang = if target_lang.eq_ignore_ascii_case("en") {
-            "en"
-        } else {
-            "zh"
-        };
+        let lang = normalize_target_lang(target_lang);
         let cache_key = format!("{}|{}|{}|{}", endpoint, model_name, lang, cleaned);
 
         if let Some(hit) = self.cache.read().await.get(&cache_key).cloned() {
@@ -172,16 +170,27 @@ fn should_disable_zhipu_thinking(endpoint: &str, model: &str) -> bool {
         || m.starts_with("glm-4.7")
 }
 
+pub fn normalize_target_lang(raw: &str) -> &'static str {
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower == "ja" || lower == "jp" {
+        "ja"
+    } else if lower == "en" {
+        "en"
+    } else {
+        "zh"
+    }
+}
+
 pub fn build_translate_payload(
     endpoint: &str,
     model: &str,
     text: &str,
     target_lang: &str,
 ) -> serde_json::Value {
-    let sys_prompt = if target_lang.eq_ignore_ascii_case("en") {
-        BUILTIN_PROMPT_EN
-    } else {
-        BUILTIN_PROMPT_ZH
+    let sys_prompt = match normalize_target_lang(target_lang) {
+        "ja" => BUILTIN_PROMPT_JA,
+        "en" => BUILTIN_PROMPT_EN,
+        _ => BUILTIN_PROMPT_ZH,
     };
     let mut obj = json!({
         "model": model,
@@ -319,6 +328,18 @@ mod tests {
         );
         assert!(p_openai.get("thinking").is_none());
         assert!(p_openai["messages"][0]["content"].as_str().unwrap().contains("English"));
+
+        let p_ja = build_translate_payload(
+            "https://api.openai.com/v1/chat/completions",
+            "gpt-4o-mini",
+            "晚上好，画得真好看",
+            "ja",
+        );
+        assert!(p_ja["messages"][0]["content"].as_str().unwrap().contains("日本語"));
+        assert_eq!(normalize_target_lang("JA"), "ja");
+        assert_eq!(normalize_target_lang("jp"), "ja");
+        assert_eq!(normalize_target_lang("en"), "en");
+        assert_eq!(normalize_target_lang("zh"), "zh");
     }
 
     #[test]
