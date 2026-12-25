@@ -327,7 +327,6 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     }
 
     private fun setupUi() {
-        renderQuickThemeIcon()
         renderModeSegmented()
         renderWeakNetChip()
         renderHostOnlyBtn()
@@ -346,15 +345,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             binding.composerCard.isActivated = hasFocus
         }
 
-        // Top bar quick rail controls
-        binding.btnThemeQuick.setOnClickListener {
-            val next = if (prefs.themeMode == "dark") "light" else "dark"
-            onThemeChanged(next)
-        }
-        binding.btnLangQuick.setOnClickListener {
-            val next = if (prefs.uiLang == "en") "zh" else "en"
-            onLangChanged(next)
-        }
+        // Top bar quick actions (theme & language live in Settings)
         binding.btnBookmarksQuick.setOnClickListener { showBookmarksPopup(it) }
         binding.btnVault.setOnClickListener {
             VaultBottomSheet().show(supportFragmentManager, "vault")
@@ -573,11 +564,6 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         }
     }
 
-    private fun renderQuickThemeIcon() {
-        val isDark = prefs.themeMode == "dark"
-        binding.btnThemeQuick.setImageResource(if (isDark) R.drawable.ic_sun else R.drawable.ic_moon)
-    }
-
     private fun renderModeSegmented() {
         val isMp4 = prefs.playbackMode == "mp4"
         val primary = ContextCompat.getColor(this, R.color.text_primary)
@@ -667,11 +653,13 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             binding.ivAnonIcon.setColorFilter(ContextCompat.getColor(this, R.color.amber_ink))
             binding.tvAnonLabel.setTextColor(ContextCompat.getColor(this, R.color.amber_ink))
             binding.etNick.visibility = View.GONE
+            binding.composerSpacer.visibility = View.VISIBLE
         } else {
             binding.btnAnonChip.setBackgroundResource(R.drawable.bg_input_sm)
             binding.ivAnonIcon.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
             binding.tvAnonLabel.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
             binding.etNick.visibility = View.VISIBLE
+            binding.composerSpacer.visibility = View.GONE
         }
     }
 

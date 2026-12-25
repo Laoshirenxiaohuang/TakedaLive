@@ -1,4 +1,4 @@
-TakedaLive v1.3.0 (Windows Portable / 绿色便携版)
+TakedaLive v1.3.1 (Windows Portable / 绿色便携版)
 ================================================================
 
 [中文说明]

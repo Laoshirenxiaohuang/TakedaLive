@@ -1517,6 +1517,8 @@ a {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  container-type: inline-size;
+  container-name: chatdock;
 }
 
 .chat-header {
@@ -1534,19 +1536,39 @@ a {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 .chat-head-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .chat-head-right {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
+}
+.chat-drawer-quick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chat-drawer-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+@container chatdock (max-width: 330px) {
+  .chat-header { padding: 0 8px; gap: 6px; }
+  .chat-head-right { gap: 2px; }
 }
 
 .chat-room-drawer {
@@ -1860,7 +1882,10 @@ a {
   transition: max-width 0.24s var(--ease-spring), opacity 0.18s ease, padding 0.2s ease, border-width 0.16s ease;
 }
 .nick-inline.show {
-  max-width: 96px;
+  flex: 1 1 56px;
+  min-width: 56px;
+  max-width: 110px;
+  width: auto;
   opacity: 1;
   padding: 0 7px;
   border-width: 1px;
@@ -2754,6 +2779,12 @@ a {
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#btnTranslateToJa {
+  margin-left: auto;
+}
+.nick-inline.show + #btnTranslateToJa {
+  margin-left: 0;
 }
 .composer-tool-btn.is-icon {
   width: 24px;

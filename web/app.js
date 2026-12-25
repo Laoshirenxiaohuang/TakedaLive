@@ -365,8 +365,8 @@ function selectQuality(val) {
 }
 function syncAutoRecordFrom(sourceEl) {
   const checked = !!sourceEl.checked;
-  document.getElementById('chkAutoRecord').checked = checked;
-  document.getElementById('chkAutoRecordSettings').checked = checked;
+  const s = document.getElementById('chkAutoRecordSettings');
+  if (s) s.checked = checked;
 }
 function syncAutoSaveChatFrom(sourceEl) {
   const checked = !!sourceEl.checked;
@@ -913,8 +913,8 @@ async function bootstrap() {
     document.getElementById('chatRoomPillText').textContent = '#' + data.config.fc2_room_id;
 
     const autoRec = !!data.config.auto_record_on_live;
-    document.getElementById('chkAutoRecord').checked = autoRec;
-    document.getElementById('chkAutoRecordSettings').checked = autoRec;
+    const chkAutoRecS = document.getElementById('chkAutoRecordSettings');
+    if (chkAutoRecS) chkAutoRecS.checked = autoRec;
     document.getElementById('chkCloseToTray').checked = data.config.close_to_tray !== false;
     document.getElementById('chkNotifyOnLive').checked = data.config.notify_on_live !== false;
     const autoSaveChat = data.config.auto_save_chat !== false;
@@ -983,13 +983,11 @@ async function bootstrap() {
 /* Renderers */
 function renderHardware(hw) {
   lastHardware = hw;
-  const badgeText = document.getElementById('hwBadgeText');
   const heroTitle = document.getElementById('hwHeroTitle');
   const heroSub = document.getElementById('hwHeroSub');
   if (hw && hw.recommended_h264 === 'detecting') {
-    badgeText.textContent = t('hw.detecting');
-    heroTitle.textContent = t('hw.detecting');
-    heroSub.textContent = t('hw.detectingDetail');
+    if (heroTitle) heroTitle.textContent = t('hw.detecting');
+    if (heroSub) heroSub.textContent = t('hw.detectingDetail');
     document.getElementById('hwPillH264').textContent = 'H.264: ...';
     document.getElementById('hwPillHevc').textContent = 'HEVC: ...';
     return;
@@ -999,9 +997,8 @@ function renderHardware(hw) {
     ? t('hw.gpuReady', { enc: hw.recommended_h264 })
     : t('hw.cpuMode', { enc: hw.recommended_h264 });
 
-  badgeText.textContent = label;
-  heroTitle.textContent = label;
-  heroSub.textContent = t('hw.detail', {
+  if (heroTitle) heroTitle.textContent = label;
+  if (heroSub) heroSub.textContent = t('hw.detail', {
     gpus: gpuNames,
     h264: hw.recommended_h264,
     hevc: hw.recommended_hevc
@@ -1725,7 +1722,7 @@ async function applyUpdate() {
 
 async function saveSettings() {
   const payload = {
-    auto_record_on_live: document.getElementById('chkAutoRecord').checked,
+    auto_record_on_live: !!document.getElementById('chkAutoRecordSettings')?.checked,
     close_to_tray: document.getElementById('chkCloseToTray').checked,
     notify_on_live: document.getElementById('chkNotifyOnLive').checked,
     always_on_top: alwaysOnTopState,

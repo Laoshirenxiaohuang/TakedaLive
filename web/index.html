@@ -67,10 +67,6 @@
           <span id="liveDot" class="dot"></span>
           <span id="liveBadgeText" data-i18n="live.checking">检测中...</span>
         </span>
-        <button type="button" id="hwBadge" class="pill pill-btn is-hw" onclick="switchView('encoder')" data-i18n-title="nav.encoder" title="压制与硬件设置">
-          <i data-lucide="cpu" class="lucide-sm"></i>
-          <span id="hwBadgeText" data-i18n="hw.detecting">硬件检测中...</span>
-        </button>
       </div>
 
       <div class="omnibox-wrap">
@@ -258,11 +254,6 @@
             <input type="checkbox" id="chkWeakNet" checked onchange="syncWeakNetFrom(this); saveSettings(); if(currentPlayingLive && !currentPlayingLocal) startLivePlayback();">
             <span class="rx-track"><span class="rx-thumb"></span></span>
             <span data-i18n="stream.weakNetShort">弱网缓冲</span>
-          </label>
-          <label class="rx-switch rx-switch-chip">
-            <input type="checkbox" id="chkAutoRecord" onchange="syncAutoRecordFrom(this); saveSettings()">
-            <span class="rx-track"><span class="rx-thumb"></span></span>
-            <span data-i18n="stream.autoRecordShort">开播自动录制</span>
           </label>
           <div class="seg-ctrl" role="group">
             <button id="btnModeHls" type="button" class="seg-btn active" onclick="switchPlaybackMode('hls')" data-i18n="stream.hlsPlay">HLS</button>
@@ -716,7 +707,7 @@
         <div class="section-head" style="margin-bottom:4px;">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <div class="section-title" data-i18n="update.title">软件更新</div>
-            <span id="updateVersionPill" class="pill pill-xs mono">v1.3.0</span>
+            <span id="updateVersionPill" class="pill pill-xs mono">v1.3.1</span>
             <span id="updateStatusPill" class="pill pill-xs" data-i18n="update.statusIdle">待检查</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -766,25 +757,14 @@
           <span id="chatCountPill" class="pill mono">0</span>
         </div>
         <div class="chat-head-right">
-          <button type="button" id="chatRoomPillBtn" class="pill pill-btn mono" onclick="toggleRoomDrawer()" data-i18n-title="chat.roomSettings" title="切换房间 / 设置">
-            <span id="chatRoomPillText">#63167738</span>
-            <i data-lucide="settings-2" class="lucide-sm"></i>
-          </button>
           <button type="button" id="btnChatSearch" class="btn btn-ghost btn-icon" onclick="toggleChatSearch()" data-i18n-title="chat.search" title="搜索聊天">
             <i data-lucide="search" class="lucide-sm"></i>
           </button>
           <button type="button" id="btnHostOnly" class="btn btn-ghost btn-icon" onclick="toggleHostOnlyFilter()" data-i18n-title="chat.hostOnlyOff" title="只看主播：已关闭">
             <i data-lucide="user-check" class="lucide-sm"></i>
           </button>
-          <button type="button" id="btnHostSound" class="btn btn-ghost btn-icon is-active" onclick="toggleHostMsgSound()" data-i18n-title="chat.hostSoundOn" title="主播发言提示音：已开启">
-            <i data-lucide="volume-2" class="lucide-sm icon-vol-on"></i>
-            <i data-lucide="volume-x" class="lucide-sm icon-vol-off"></i>
-          </button>
-          <button type="button" id="btnSaveChatLog" class="btn btn-ghost btn-icon" onclick="exportChatLog('txt')" data-i18n-title="chat.saveLog" title="保存当前聊天记录">
-            <i data-lucide="save" class="lucide-sm"></i>
-          </button>
-          <button type="button" class="btn btn-ghost btn-icon" onclick="reconnectChat()" data-i18n-title="chat.reconnect" title="重连">
-            <i data-lucide="plug-zap" class="lucide-sm"></i>
+          <button type="button" id="chatRoomPillBtn" class="btn btn-ghost btn-icon" onclick="toggleRoomDrawer()" data-i18n-title="chat.roomSettings" title="切换房间 / 设置">
+            <i data-lucide="settings-2" class="lucide-sm"></i>
           </button>
         </div>
       </div>
@@ -792,6 +772,21 @@
       <!-- Collapsible Room Switcher Drawer -->
       <div id="chatRoomDrawer" class="chat-room-drawer">
         <div class="chat-drawer-inner">
+          <div class="chat-drawer-quick-row">
+            <span id="chatRoomPillText" class="pill mono">#63167738</span>
+            <div class="chat-drawer-quick-actions">
+              <button type="button" id="btnHostSound" class="btn btn-ghost btn-icon is-active" onclick="toggleHostMsgSound()" data-i18n-title="chat.hostSoundOn" title="主播发言提示音：已开启">
+                <i data-lucide="volume-2" class="lucide-sm icon-vol-on"></i>
+                <i data-lucide="volume-x" class="lucide-sm icon-vol-off"></i>
+              </button>
+              <button type="button" id="btnSaveChatLog" class="btn btn-ghost btn-icon" onclick="exportChatLog('txt')" data-i18n-title="chat.saveLog" title="保存当前聊天记录">
+                <i data-lucide="save" class="lucide-sm"></i>
+              </button>
+              <button type="button" class="btn btn-ghost btn-icon" onclick="reconnectChat()" data-i18n-title="chat.reconnect" title="重连">
+                <i data-lucide="plug-zap" class="lucide-sm"></i>
+              </button>
+            </div>
+          </div>
           <div class="chat-drawer-row">
             <input id="chatRoomInput" class="input-sm mono" value="63167738" style="flex:1;min-width:0;" data-i18n-placeholder="chat.roomPlaceholder" placeholder="房间号" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)switchChatRoom()">
             <button type="button" class="btn btn-primary btn-sm" onclick="switchChatRoom()">
@@ -898,7 +893,6 @@
             <button id="btnQuickPhrases" type="button" class="composer-tool-btn is-icon" onclick="toggleQuickPhrases()" data-i18n-title="chat.phrasesHint" title="常用日语应援词">
               <i data-lucide="smile" class="lucide-sm"></i>
             </button>
-            <span class="composer-hint" data-i18n="chat.enterHint">Enter 发送</span>
           </div>
         </div>
       </div>
