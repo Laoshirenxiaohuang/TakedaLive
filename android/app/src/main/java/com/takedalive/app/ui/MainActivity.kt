@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -135,12 +136,16 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private var latestHostMsg: ChatMessage? = null
     private var dismissedHostMsgId: String? = null
     private var pausedByBackground = false
+    private var isInPipUi = false
+    private var hudAnimGen = 0
+    private fun isPipActive(): Boolean = isInPictureInPictureMode || isInPipUi
+    private fun isLiveNow(): Boolean =
+        currentPicarto?.let { it.online || it.streaming } == true &&
+            binding.offlineOverlay.visibility != View.VISIBLE
+
     private val hudAutoHideRunnable = Runnable {
-        if (isLandscapeUi && !isPlayerLocked && !isInPictureInPictureMode && binding.offlineOverlay.visibility != View.VISIBLE) {
-            binding.playerHud.animate().alpha(0f).setDuration(220).withEndAction {
-                if (isLandscapeUi && !isPlayerLocked) binding.playerHud.visibility = View.GONE
-                binding.playerHud.alpha = 1f
-            }.start()
+        if (PlayerHudPolicy.shouldAutoHideHud(isLandscapeUi || isFullscreen, isPipActive(), isLiveNow())) {
+            hidePlayerHud(animate = true)
         }
     }
     private var fgPollJob: Job? = null
@@ -294,7 +299,9 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     binding.tvHudRes.text = "${videoSize.width}x${videoSize.height}"
-                    binding.tvHudRes.visibility = View.VISIBLE
+                    if (!isPlayerLocked) {
+                        binding.tvHudRes.visibility = View.VISIBLE
+                    }
                 }
             }
 
@@ -322,6 +329,25 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
                 mainHandler.postDelayed(retryRunnable, delayMs)
             }
         })
+        binding.playerView.controllerShowTimeoutMs = 3000
+        binding.playerView.controllerAutoShow = false
+        binding.playerView.controllerHideOnTouch = true
+        binding.playerView.setControllerVisibilityListener(
+            androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
+                val desired = PlayerHudPolicy.shouldShowHudOnControllerVisibility(
+                    controllerVisible = visibility == View.VISIBLE,
+                    isLive = isLiveNow(),
+                    inPip = isPipActive(),
+                    isFullscreenOrLandscape = isLandscapeUi || isFullscreen,
+                    isLocked = isPlayerLocked
+                )
+                when (desired) {
+                    true -> showPlayerHud(autoHideMs = 3000L)
+                    false -> hidePlayerHud(animate = !isPipActive())
+                    null -> {}
+                }
+            }
+        )
         binding.playerView.player = exo
         player = exo
     }
@@ -387,8 +413,12 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         binding.btnHudChat.setOnClickListener {
             landscapeChatOpen = !landscapeChatOpen
             updateLandscapeChatVisibility()
+            refreshFullscreenHudTimer()
         }
-        binding.btnHudCanvas.setOnClickListener { showCanvasToolsMenu(it) }
+        binding.btnHudCanvas.setOnClickListener {
+            showCanvasToolsMenu(it)
+            refreshFullscreenHudTimer()
+        }
         renderCanvasToolsLabel()
 
         // Quick Japanese cheer phrases
@@ -423,8 +453,14 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         binding.btnTranslateToJa.setOnClickListener { translateComposerToJa() }
 
         // HUD controls
-        binding.btnHudLiveSync.setOnClickListener { syncToLiveEdge() }
-        binding.btnHudShot.setOnClickListener { takeSnapshot() }
+        binding.btnHudLiveSync.setOnClickListener {
+            syncToLiveEdge()
+            refreshFullscreenHudTimer()
+        }
+        binding.btnHudShot.setOnClickListener {
+            takeSnapshot()
+            refreshFullscreenHudTimer()
+        }
         binding.btnHudDanmaku.setOnClickListener {
             val next = !prefs.landscapeDanmaku
             prefs.landscapeDanmaku = next
@@ -432,16 +468,23 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             if (!next) {
                 binding.danmakuOverlay.removeAllViews()
                 binding.danmakuOverlay.visibility = View.GONE
-            } else if (isLandscapeUi) {
+            } else if (isLandscapeUi && !isPipActive()) {
                 binding.danmakuOverlay.visibility = View.VISIBLE
             }
             Toast.makeText(this, if (next) R.string.danmaku_on else R.string.danmaku_off, Toast.LENGTH_SHORT).show()
+            refreshFullscreenHudTimer()
         }
         binding.btnHudLock.setOnClickListener {
             isPlayerLocked = !isPlayerLocked
             renderLockHudBtn()
             binding.playerView.useController = !isPlayerLocked
-            if (isPlayerLocked) binding.playerView.hideController()
+            if (isPlayerLocked) {
+                binding.playerView.hideController()
+                showPlayerHud(autoHideMs = 1800L)
+            } else {
+                binding.playerView.showController()
+                showPlayerHud(autoHideMs = 3000L)
+            }
             showGestureOsd(getString(if (isPlayerLocked) R.string.player_locked else R.string.player_unlocked))
         }
         binding.btnHudPip.setOnClickListener { enterPipMode() }
@@ -726,7 +769,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         if (!enabled) {
             binding.danmakuOverlay.removeAllViews()
             binding.danmakuOverlay.visibility = View.GONE
-        } else if (isLandscapeUi && !isInPictureInPictureMode) {
+        } else if (isLandscapeUi && !isPipActive()) {
             binding.danmakuOverlay.visibility = View.VISIBLE
         }
     }
@@ -921,12 +964,44 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         }
     }
 
-    private fun scheduleHudAutoHide() {
+    private fun hidePlayerHud(animate: Boolean) {
         mainHandler.removeCallbacks(hudAutoHideRunnable)
-        if (isLandscapeUi && !isPlayerLocked && !isInPictureInPictureMode && binding.offlineOverlay.visibility != View.VISIBLE) {
+        val gen = ++hudAnimGen
+        binding.playerHud.animate().cancel()
+        if (!animate || binding.playerHud.visibility != View.VISIBLE) {
+            binding.playerHud.visibility = View.GONE
             binding.playerHud.alpha = 1f
-            binding.playerHud.visibility = View.VISIBLE
-            mainHandler.postDelayed(hudAutoHideRunnable, 3000L)
+            return
+        }
+        binding.playerHud.animate().alpha(0f).setDuration(200).withEndAction {
+            if (hudAnimGen == gen) {
+                binding.playerHud.visibility = View.GONE
+                binding.playerHud.alpha = 1f
+            }
+        }.start()
+    }
+
+    private fun showPlayerHud(autoHideMs: Long?) {
+        if (isPipActive() || !isLiveNow()) {
+            hidePlayerHud(animate = false)
+            return
+        }
+        mainHandler.removeCallbacks(hudAutoHideRunnable)
+        hudAnimGen++
+        binding.playerHud.animate().cancel()
+        binding.playerHud.alpha = 1f
+        binding.playerHud.visibility = View.VISIBLE
+        if (autoHideMs != null && PlayerHudPolicy.shouldAutoHideHud(isLandscapeUi || isFullscreen, isPipActive(), isLiveNow())) {
+            mainHandler.postDelayed(hudAutoHideRunnable, autoHideMs)
+        }
+    }
+
+    private fun refreshFullscreenHudTimer() {
+        if ((isLandscapeUi || isFullscreen) && !isPipActive() && isLiveNow()) {
+            if (!isPlayerLocked) {
+                binding.playerView.showController()
+            }
+            showPlayerHud(autoHideMs = 3000L)
         }
     }
 
@@ -981,7 +1056,12 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         binding.updateDot.visibility = if (hasAlert) View.VISIBLE else View.GONE
         if (hasAlert) setDotColor(binding.updateDot, if (u.status == "ready_to_install") R.color.live else R.color.accent)
 
-        val show = hasAlert && !updateBannerDismissed && !isFullscreen && !isInPictureInPictureMode
+        val show = PlayerHudPolicy.shouldShowUpdateBanner(
+            hasAlert = hasAlert,
+            dismissed = updateBannerDismissed,
+            isFullscreenOrLandscape = isFullscreen || isLandscapeUi,
+            inPip = isPipActive()
+        )
         binding.updateStrip.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
 
@@ -1108,7 +1188,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     }
 
     private fun maybeShowDanmaku(msg: ChatMessage, isHost: Boolean) {
-        if (!isLandscapeUi || isInPictureInPictureMode || !prefs.landscapeDanmaku) return
+        if (!isLandscapeUi || isPipActive() || !prefs.landscapeDanmaku) return
         val overlay = binding.danmakuOverlay
         overlay.visibility = View.VISIBLE
         val dp = resources.displayMetrics.density
@@ -1220,12 +1300,12 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (isPlayerLocked) {
-                    binding.playerHud.alpha = 1f
-                    binding.playerHud.visibility = View.VISIBLE
+                    if (binding.playerHud.visibility == View.VISIBLE) {
+                        hidePlayerHud(animate = true)
+                    } else {
+                        showPlayerHud(autoHideMs = 2500L)
+                    }
                     return true
-                }
-                if (isLandscapeUi) {
-                    scheduleHudAutoHide()
                 }
                 return false
             }
@@ -1360,13 +1440,29 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         binding.tvStreamMeta.text = metaParts.joinToString(" · ")
 
         if (isLive) {
+            val wasOffline = binding.offlineOverlay.visibility == View.VISIBLE
             binding.offlineOverlay.visibility = View.GONE
-            binding.playerHud.visibility = View.VISIBLE
+            val showHud = PlayerHudPolicy.shouldShowHudOnPicartoPoll(
+                isLive = true,
+                inPip = isPipActive(),
+                isFullscreenOrLandscape = isLandscapeUi || isFullscreen,
+                currentlyVisible = !wasOffline && binding.playerHud.visibility == View.VISIBLE
+            )
+            if (showHud) {
+                if (!(isLandscapeUi || isFullscreen)) {
+                    showPlayerHud(autoHideMs = null)
+                }
+            } else {
+                hidePlayerHud(animate = false)
+            }
+            if (isPipActive()) {
+                binding.playerView.hideController()
+            }
             playCurrentStream(p)
         } else {
             stopPlayback()
             binding.offlineOverlay.visibility = View.VISIBLE
-            binding.playerHud.visibility = View.GONE
+            hidePlayerHud(animate = false)
             binding.tvOfflineTitle.text = getString(R.string.offline_title, p.channel)
             binding.tvOfflineSub.text = if (!p.lastLive.isNullOrBlank()) {
                 getString(R.string.offline_last_live, p.lastLive)
@@ -1485,15 +1581,42 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         return null
     }
 
+    private fun applyPipChromeHidden() {
+        hidePlayerHud(animate = false)
+        mainHandler.removeCallbacks(osdHideRunnable)
+        binding.tvGestureOsd.visibility = View.GONE
+        binding.rootContainer.orientation = LinearLayout.VERTICAL
+        binding.topBar.visibility = View.GONE
+        binding.topBarDivider.visibility = View.GONE
+        binding.updateStrip.visibility = View.GONE
+        binding.streamerStrip.visibility = View.GONE
+        binding.chatSection.visibility = View.GONE
+        binding.danmakuOverlay.visibility = View.GONE
+        binding.playerView.useController = false
+        binding.playerView.hideController()
+        updatePlayerCardLayout(true)
+    }
+
     private fun enterPipMode() {
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             Toast.makeText(this, R.string.toast_pip_unsupported, Toast.LENGTH_SHORT).show()
             return
         }
-        val params = PictureInPictureParams.Builder()
+        val sourceRect = Rect()
+        binding.playerView.getGlobalVisibleRect(sourceRect)
+        isInPipUi = true
+        applyPipChromeHidden()
+        val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
-            .build()
-        enterPictureInPictureMode(params)
+        if (!sourceRect.isEmpty) {
+            builder.setSourceRectHint(sourceRect)
+        }
+        val entered = enterPictureInPictureMode(builder.build())
+        if (!entered) {
+            isInPipUi = false
+            binding.playerView.useController = !isPlayerLocked
+            updateLayoutForOrientation(resources.configuration.orientation)
+        }
     }
 
     override fun onPictureInPictureModeChanged(
@@ -1501,53 +1624,49 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         newConfig: Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipUi = isInPictureInPictureMode
         if (isInPictureInPictureMode) {
-            mainHandler.removeCallbacks(hudAutoHideRunnable)
-            binding.rootContainer.orientation = LinearLayout.VERTICAL
-            binding.topBar.visibility = View.GONE
-            binding.topBarDivider.visibility = View.GONE
-            binding.streamerStrip.visibility = View.GONE
-            binding.chatSection.visibility = View.GONE
-            binding.playerHud.visibility = View.GONE
-            binding.danmakuOverlay.visibility = View.GONE
-            binding.playerView.useController = false
-            updatePlayerCardLayout(true)
+            applyPipChromeHidden()
         } else {
             binding.playerView.useController = !isPlayerLocked
-            binding.playerHud.visibility =
-                if (currentPicarto?.let { it.online || it.streaming } == true) View.VISIBLE else View.GONE
             updateLayoutForOrientation(newConfig.orientation)
         }
         renderUpdateBanner(AppUpdater.state.value)
     }
 
     private fun toggleFullscreen() {
-        isFullscreen = !isFullscreen
-        requestedOrientation = if (isFullscreen) {
+        val entering = !isLandscapeUi
+        isFullscreen = entering
+        requestedOrientation = if (entering) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        val ctrl = WindowCompat.getInsetsController(window, binding.root)
-        if (isFullscreen) {
-            ctrl.hide(WindowInsetsCompat.Type.systemBars())
-            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        } else {
-            ctrl.show(WindowInsetsCompat.Type.systemBars())
-        }
-        updateLayoutForOrientation(if (isFullscreen) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT)
+        updateLayoutForOrientation(if (entering) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!isInPictureInPictureMode) {
+        if (!isPipActive()) {
             updateLayoutForOrientation(newConfig.orientation)
         }
     }
 
     private fun updateLayoutForOrientation(orientation: Int) {
+        if (isPipActive()) {
+            applyPipChromeHidden()
+            return
+        }
         val land = orientation == Configuration.ORIENTATION_LANDSCAPE
         isLandscapeUi = land
+        isFullscreen = land
+        val ctrl = WindowCompat.getInsetsController(window, binding.root)
+        if (land) {
+            ctrl.hide(WindowInsetsCompat.Type.systemBars())
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            ctrl.show(WindowInsetsCompat.Type.systemBars())
+        }
         val chromeVis = if (land) View.GONE else View.VISIBLE
         binding.rootContainer.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         binding.topBar.visibility = chromeVis
@@ -1558,17 +1677,21 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         binding.btnHudCanvas.visibility = if (land) View.VISIBLE else View.GONE
         binding.btnHudLock.visibility = if (land) View.VISIBLE else View.GONE
         if (!land) {
-            mainHandler.removeCallbacks(hudAutoHideRunnable)
             isPlayerLocked = false
             landscapeChatOpen = false
             binding.playerView.useController = true
-            binding.playerHud.alpha = 1f
             renderLockHudBtn()
             binding.danmakuOverlay.removeAllViews()
             binding.danmakuOverlay.visibility = View.GONE
+            if (isLiveNow()) {
+                showPlayerHud(autoHideMs = null)
+            } else {
+                hidePlayerHud(animate = false)
+            }
         } else {
+            binding.playerView.hideController()
+            hidePlayerHud(animate = false)
             if (prefs.landscapeDanmaku) binding.danmakuOverlay.visibility = View.VISIBLE
-            scheduleHudAutoHide()
         }
         updateLandscapeChatVisibility()
         updatePlayerCardLayout(land)
@@ -1578,7 +1701,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private fun updateLandscapeChatVisibility() {
         val dp = resources.displayMetrics.density
         val lp = binding.chatSection.layoutParams as LinearLayout.LayoutParams
-        if (isLandscapeUi && !isInPictureInPictureMode) {
+        if (isLandscapeUi && !isPipActive()) {
             if (landscapeChatOpen) {
                 binding.chatSection.visibility = View.VISIBLE
                 lp.width = (300 * dp).toInt()
@@ -1588,7 +1711,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             } else {
                 binding.chatSection.visibility = View.GONE
             }
-        } else if (!isInPictureInPictureMode) {
+        } else if (!isPipActive()) {
             binding.chatSection.visibility = View.VISIBLE
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT
             lp.height = 0
@@ -1603,7 +1726,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         val dp = resources.displayMetrics.density
         val lp = binding.playerCard.layoutParams as LinearLayout.LayoutParams
         if (full) {
-            if (isLandscapeUi && !isInPictureInPictureMode) {
+            if (isLandscapeUi && !isPipActive()) {
                 lp.width = 0
                 lp.height = ViewGroup.LayoutParams.MATCH_PARENT
             } else {
@@ -1753,7 +1876,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         mainHandler.removeCallbacks(hudRunnable)
         fgPollJob?.cancel()
         fgPollJob = null
-        if (!isInPictureInPictureMode && !isChangingConfigurations && !prefs.backgroundAudio) {
+        if (!isPipActive() && !isChangingConfigurations && !prefs.backgroundAudio) {
             val exo = player
             if (exo != null && exo.playWhenReady) {
                 pausedByBackground = true
