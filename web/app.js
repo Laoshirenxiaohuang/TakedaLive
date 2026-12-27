@@ -1901,6 +1901,18 @@ async function clearCompressionQueue() {
 /* Auto-Update Controller (fixed official repo) */
 function localizeUpdateError(raw) {
   const s = String(raw || '');
+  const lower = s.toLowerCase();
+  if (s.includes('UPDATE_RATE_LIMIT') || s.includes('HTTP_403') || s.includes('HTTP_429')) {
+    return t('update.errRateLimit');
+  }
+  if (
+    lower.includes('error sending request') ||
+    lower.includes('timed out') ||
+    lower.includes('connection') ||
+    lower.includes('dns')
+  ) {
+    return t('update.errNetwork');
+  }
   if (s.includes('UPDATE_NO_ASSET')) return t('update.errNoAsset');
   if (s.includes('UPDATE_SHA256_MISMATCH')) return t('update.errSha256');
   if (s.includes('UPDATE_INVALID_EXE') || s.includes('UPDATE_INVALID_ZIP')) return t('update.errInvalidPkg');

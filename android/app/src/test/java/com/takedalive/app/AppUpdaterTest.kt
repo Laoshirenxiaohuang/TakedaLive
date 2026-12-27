@@ -95,4 +95,61 @@ class AppUpdaterTest {
         assertFalse(summary.contains("C27B574F0BCDA7371935"))
         assertFalse(summary.contains("Windows note"))
     }
+
+    @Test
+    fun extractGitHubOwnerRepoAndLatestTagParsing() {
+        assertEquals(
+            "Laoshirenxiaohuang" to "TakedaLive",
+            AppUpdater.extractGitHubOwnerRepo("https://api.github.com/repos/Laoshirenxiaohuang/TakedaLive/releases/latest")
+        )
+        assertEquals(null, AppUpdater.extractGitHubOwnerRepo("https://example.com/update.json"))
+
+        assertEquals(
+            "v1.5.0",
+            AppUpdater.parseGitHubLatestTag("""{"id":1,"tag_name":"v1.5.0"}""", "https://github.com/o/r/releases/tag/v1.4.9")
+        )
+        assertEquals(
+            "v1.5.0",
+            AppUpdater.parseGitHubLatestTag("not json", "https://github.com/o/r/releases/tag/v1.5.0?tab=1")
+        )
+        assertEquals(null, AppUpdater.parseGitHubLatestTag("{}", "https://github.com/o/r/releases"))
+    }
+
+    @Test
+    fun parseExpandedAssetsHtmlSelectsApkWithSha256AndIgnoresSourceZip() {
+        val html = """
+            <div class="Box">
+              <ul>
+                <li class="Box-row">
+                  <a href="/Laoshirenxiaohuang/TakedaLive/releases/download/v1.5.0/TakedaLive-Android.apk" rel="nofollow">
+                    <span>TakedaLive-Android.apk</span>
+                  </a>
+                  <span class="Truncate-text">sha256:4cfe6d04d2d3c226dc5db896625002673ce1910107704cfc6220857138b1cca1</span>
+                  <relative-time datetime="2026-12-27T16:50:07Z">2026-12-27T16:50:07Z</relative-time>
+                </li>
+                <li class="Box-row">
+                  <a href="/Laoshirenxiaohuang/TakedaLive/releases/download/v1.5.0/TKLive-v1.5.0-win64.zip" rel="nofollow">
+                    <span>TKLive-v1.5.0-win64.zip</span>
+                  </a>
+                  <span class="Truncate-text">sha256:fefade523752587f673c0650a8c32d584c3069a202b1629445efe2258daa0485</span>
+                </li>
+                <li class="Box-row">
+                  <a href="/Laoshirenxiaohuang/TakedaLive/archive/refs/tags/v1.5.0.zip" rel="nofollow">
+                    <span>Source code</span> (zip)
+                  </a>
+                </li>
+              </ul>
+            </div>
+        """.trimIndent()
+        val (assets, pubAt) = AppUpdater.parseGitHubExpandedAssetsHtml(html, "Laoshirenxiaohuang", "TakedaLive")
+        assertEquals(2, assets.size)
+        assertEquals("2026-12-27T16:50:07Z", pubAt)
+        val apk = AppUpdater.pickAndroidApkAsset(assets)!!
+        assertEquals("TakedaLive-Android.apk", apk.name)
+        assertEquals(
+            "https://github.com/Laoshirenxiaohuang/TakedaLive/releases/download/v1.5.0/TakedaLive-Android.apk",
+            apk.downloadUrl
+        )
+        assertEquals("sha256:4cfe6d04d2d3c226dc5db896625002673ce1910107704cfc6220857138b1cca1", apk.digest)
+    }
 }

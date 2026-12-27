@@ -31,8 +31,14 @@ data class ParsedAndroidUpdate(
     val expectedSha256: String?
 )
 
+data class GitHubWebAsset(
+    val name: String,
+    val downloadUrl: String,
+    val digest: String?
+)
+
 data class UpdateUiState(
-    val currentVersion: String = "1.1.1",
+    val currentVersion: String = "1.5.1",
     val status: String = "idle",
     val latestVersion: String? = null,
     val releaseNotes: String = "",
@@ -185,6 +191,138 @@ object AppUpdater {
         return if (s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' }) s else null
     }
 
+    fun extractGitHubOwnerRepo(apiUrl: String): Pair<String, String>? {
+        val prefix = "https://api.github.com/repos/"
+        if (!apiUrl.startsWith(prefix)) return null
+        val parts = apiUrl.removePrefix(prefix).split('/').filter { it.isNotBlank() }
+        if (parts.size < 2) return null
+        val owner = parts[0].trim()
+        val repo = parts[1].trim().removeSuffix(".git")
+        if (owner.isEmpty() || repo.isEmpty()) return null
+        return owner to repo
+    }
+
+    fun parseGitHubLatestTag(body: String, finalUrl: String): String? {
+        runCatching {
+            val tag = JSONObject(body).optString("tag_name").trim()
+            if (tag.isNotEmpty()) return tag
+        }
+        val marker = "/releases/tag/"
+        val idx = finalUrl.indexOf(marker)
+        if (idx < 0) return null
+        val tail = finalUrl.substring(idx + marker.length)
+        val tag = tail.substringBefore('?').substringBefore('#').substringBefore('/').trim()
+        return tag.ifEmpty { null }
+    }
+
+    private val sha256Pattern = Regex("sha256:([0-9A-Fa-f]{64})", RegexOption.IGNORE_CASE)
+    private val hrefPattern = Regex("href=\"([^\"]+)\"")
+    private val relativeTimePattern = Regex("<relative-time[^>]*datetime=\"([^\"]+)\"")
+
+    fun parseGitHubExpandedAssetsHtml(
+        html: String,
+        owner: String,
+        repo: String
+    ): Pair<List<GitHubWebAsset>, String?> {
+        val relPrefix = "/$owner/$repo/releases/download/".lowercase(Locale.US)
+        val absPrefix = "https://github.com$relPrefix"
+        val assets = mutableListOf<GitHubWebAsset>()
+        var publishedAt: String? = null
+
+        val parts = html.split("<li")
+        for (i in 1 until parts.size) {
+            val seg = parts[i].substringBefore("</li>")
+            if (publishedAt == null) {
+                publishedAt = relativeTimePattern.find(seg)?.groupValues?.getOrNull(1)?.trim()?.ifEmpty { null }
+            }
+            var dlUrl: String? = null
+            for (m in hrefPattern.findAll(seg)) {
+                val href = m.groupValues[1].trim()
+                val lower = href.lowercase(Locale.US)
+                if (lower.startsWith(relPrefix) && lower.contains("/releases/download/")) {
+                    dlUrl = "https://github.com$href"
+                    break
+                } else if (lower.startsWith(absPrefix) && lower.contains("/releases/download/")) {
+                    dlUrl = href
+                    break
+                }
+            }
+            if (dlUrl == null) continue
+            val rawName = dlUrl.substringBefore('?').substringBefore('#').substringAfterLast('/')
+            if (rawName.isBlank()) continue
+            val name = runCatching { java.net.URLDecoder.decode(rawName, "UTF-8") }.getOrDefault(rawName)
+            val digest = sha256Pattern.find(seg)?.groupValues?.getOrNull(1)?.let { "sha256:${it.lowercase(Locale.US)}" }
+            assets.add(GitHubWebAsset(name = name, downloadUrl = dlUrl, digest = digest))
+        }
+        return assets to publishedAt
+    }
+
+    fun pickAndroidApkAsset(assets: List<GitHubWebAsset>): GitHubWebAsset? {
+        val apks = assets.filter { it.name.lowercase(Locale.US).endsWith(".apk") }
+        return apks.firstOrNull { it.name.lowercase(Locale.US).contains("takedalive") } ?: apks.firstOrNull()
+    }
+
+    private fun fetchGitHubWebFallback(
+        owner: String,
+        repo: String,
+        currentVersion: String
+    ): ParsedAndroidUpdate {
+        val latestUrl = "https://github.com/$owner/$repo/releases/latest"
+        val latestReq = Request.Builder()
+            .url(latestUrl)
+            .header("User-Agent", "TakedaLive/$currentVersion (Android)")
+            .header("Accept", "application/json")
+            .build()
+        val (rawTag, _) = HttpClients.shared.newCall(latestReq).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP_${resp.code}")
+            val finalUrl = resp.request.url.toString()
+            val body = resp.body?.string().orEmpty()
+            val tag = parseGitHubLatestTag(body, finalUrl) ?: throw IllegalStateException("MISSING_VERSION")
+            tag to finalUrl
+        }
+        val version = rawTag.trim().trimStart('v', 'V')
+        require(version.isNotEmpty()) { "MISSING_VERSION" }
+        val releasePage = "https://github.com/$owner/$repo/releases/tag/$rawTag"
+
+        var downloadUrl: String? = null
+        var assetName: String? = null
+        var expectedSha: String? = null
+        var publishedAt: String? = null
+
+        runCatching {
+            val assetsUrl = "https://github.com/$owner/$repo/releases/expanded_assets/$rawTag"
+            val assetsReq = Request.Builder()
+                .url(assetsUrl)
+                .header("User-Agent", "TakedaLive/$currentVersion (Android)")
+                .header("Accept", "text/html")
+                .build()
+            HttpClients.shared.newCall(assetsReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val html = resp.body?.string().orEmpty()
+                    val (assets, pubAt) = parseGitHubExpandedAssetsHtml(html, owner, repo)
+                    publishedAt = pubAt
+                    val picked = pickAndroidApkAsset(assets)
+                    if (picked != null) {
+                        downloadUrl = picked.downloadUrl
+                        assetName = picked.name
+                        expectedSha = normalizeSha256(picked.digest)
+                    }
+                }
+            }
+        }
+
+        return ParsedAndroidUpdate(
+            version = version,
+            versionCode = null,
+            notes = "",
+            publishedAt = publishedAt,
+            downloadUrl = downloadUrl,
+            releasePage = releasePage,
+            assetName = assetName,
+            expectedSha256 = expectedSha
+        )
+    }
+
     fun parseUpdatePayload(body: String, isGitHub: Boolean): ParsedAndroidUpdate {
         val json = JSONObject(body)
         if (isGitHub) {
@@ -295,22 +433,55 @@ object AppUpdater {
             reqBuilder.header("Accept", "application/vnd.github+json")
         }
 
+        var primaryRateLimited = false
         val parsedResult = runCatching {
             HttpClients.shared.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("HTTP_${resp.code}")
+                if (!resp.isSuccessful) {
+                    val rlZero = resp.header("X-RateLimit-Remaining")?.trim() == "0"
+                    if (resp.code == 403 || resp.code == 429 || rlZero) {
+                        primaryRateLimited = true
+                        throw IllegalStateException("UPDATE_RATE_LIMIT")
+                    }
+                    throw IllegalStateException("HTTP_${resp.code}")
+                }
                 val body = resp.body?.string().orEmpty()
                 parseUpdatePayload(body, isGitHub)
             }
         }
-        val parsed = parsedResult.getOrNull()
-        if (parsed == null) {
-            val st = UpdateUiState(
-                currentVersion = currentVersion,
-                status = "error",
-                message = parsedResult.exceptionOrNull()?.message ?: "CHECK_FAILED"
-            )
-            _state.value = st
-            return@withContext st
+        val parsed = parsedResult.getOrNull() ?: run {
+            val primaryErr = parsedResult.exceptionOrNull()
+            val ownerRepo = if (isGitHub) extractGitHubOwnerRepo(normUrl) else null
+            if (ownerRepo != null) {
+                val fbResult = runCatching {
+                    fetchGitHubWebFallback(ownerRepo.first, ownerRepo.second, currentVersion)
+                }
+                val fbParsed = fbResult.getOrNull()
+                if (fbParsed != null) {
+                    fbParsed
+                } else {
+                    val fbMsg = fbResult.exceptionOrNull()?.message ?: primaryErr?.message ?: "CHECK_FAILED"
+                    val msg = if (primaryRateLimited && (fbMsg.contains("HTTP_403") || fbMsg.contains("HTTP_429") || fbMsg.contains("UPDATE_RATE_LIMIT"))) {
+                        "UPDATE_RATE_LIMIT"
+                    } else {
+                        fbMsg
+                    }
+                    val st = UpdateUiState(
+                        currentVersion = currentVersion,
+                        status = "error",
+                        message = msg
+                    )
+                    _state.value = st
+                    return@withContext st
+                }
+            } else {
+                val st = UpdateUiState(
+                    currentVersion = currentVersion,
+                    status = "error",
+                    message = primaryErr?.message ?: "CHECK_FAILED"
+                )
+                _state.value = st
+                return@withContext st
+            }
         }
 
         val newer = isNewerVersion(parsed.version, currentVersion, parsed.versionCode, currentVersionCode)

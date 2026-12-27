@@ -117,6 +117,8 @@
     <string name="update_err_no_asset">No Android APK found</string>
     <string name="update_err_sha256">SHA-256 mismatch</string>
     <string name="update_err_invalid_apk">Invalid APK file</string>
+    <string name="update_err_rate_limit">GitHub API rate limit reached for current proxy IP; switch proxy node or retry later</string>
+    <string name="update_err_network">Failed to reach GitHub; check your network or proxy settings</string>
     <string name="update_toast_up_to_date">Up to date (v%1$s)</string>
     <string name="update_toast_available">New version v%1$s available</string>
     <string name="update_toast_ready">APK ready — tap Install</string>

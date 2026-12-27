@@ -604,11 +604,19 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
-    private fun localizeUpdateErr(raw: String): String = when {
-        raw.contains("UPDATE_NO_ASSET") -> getString(R.string.update_err_no_asset)
-        raw.contains("UPDATE_SHA256_MISMATCH") -> getString(R.string.update_err_sha256)
-        raw.contains("UPDATE_INVALID_APK") -> getString(R.string.update_err_invalid_apk)
-        else -> raw
+    private fun localizeUpdateErr(raw: String): String {
+        val lower = raw.lowercase(Locale.US)
+        return when {
+            raw.contains("UPDATE_RATE_LIMIT") || raw.contains("HTTP_403") || raw.contains("HTTP_429") ->
+                getString(R.string.update_err_rate_limit)
+            lower.contains("timeout") || lower.contains("timed out") || lower.contains("connect") ||
+                lower.contains("unknownhost") || lower.contains("socket") || lower.contains("ssl") ->
+                getString(R.string.update_err_network)
+            raw.contains("UPDATE_NO_ASSET") -> getString(R.string.update_err_no_asset)
+            raw.contains("UPDATE_SHA256_MISMATCH") -> getString(R.string.update_err_sha256)
+            raw.contains("UPDATE_INVALID_APK") -> getString(R.string.update_err_invalid_apk)
+            else -> raw
+        }
     }
 
     companion object {

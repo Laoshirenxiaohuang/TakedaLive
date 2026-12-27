@@ -281,11 +281,130 @@ struct GitHubRelease {
     assets: Vec<GitHubAsset>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GitHubAsset {
     name: String,
     browser_download_url: String,
     digest: Option<String>,
+}
+
+fn extract_github_owner_repo(api_url: &str) -> Option<(String, String)> {
+    let rest = api_url.strip_prefix("https://api.github.com/repos/")?;
+    let mut parts = rest.split('/').filter(|s| !s.is_empty());
+    let owner = parts.next()?.trim();
+    let repo = parts.next()?.trim().trim_end_matches(".git");
+    if owner.is_empty() || repo.is_empty() {
+        return None;
+    }
+    Some((owner.to_string(), repo.to_string()))
+}
+
+fn parse_github_latest_tag_json(body: &str, final_url: &str) -> Option<String> {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
+        if let Some(tag) = val
+            .get("tag_name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(tag.to_string());
+        }
+    }
+    let marker = "/releases/tag/";
+    let idx = final_url.find(marker)?;
+    let tail = &final_url[idx + marker.len()..];
+    let tag = tail
+        .split(['?', '#', '/'])
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    Some(tag.to_string())
+}
+
+fn extract_sha256_digest(segment: &str) -> Option<String> {
+    let lower = segment.to_ascii_lowercase();
+    let mut offset = 0usize;
+    while let Some(rel) = lower[offset..].find("sha256:") {
+        let start = offset + rel + "sha256:".len();
+        let bytes = segment.as_bytes();
+        if start + 64 <= bytes.len()
+            && bytes[start..start + 64].iter().all(|b| b.is_ascii_hexdigit())
+        {
+            let hex = &segment[start..start + 64];
+            return Some(format!("sha256:{}", hex.to_ascii_lowercase()));
+        }
+        offset = start;
+    }
+    None
+}
+
+fn parse_github_expanded_assets_html(
+    html: &str,
+    owner: &str,
+    repo: &str,
+) -> (Vec<GitHubAsset>, Option<String>) {
+    let prefix_rel_lower = format!("/{}/{}/releases/download/", owner, repo).to_ascii_lowercase();
+    let prefix_abs_lower = format!("https://github.com{}", prefix_rel_lower);
+    let mut assets = Vec::new();
+    let mut published_at: Option<String> = None;
+
+    for chunk in html.split("<li").skip(1) {
+        let seg = chunk.split("</li>").next().unwrap_or(chunk);
+        if published_at.is_none() {
+            if let Some(rt_pos) = seg.find("<relative-time") {
+                let rt_slice = &seg[rt_pos..];
+                if let Some(dt_pos) = rt_slice.find("datetime=\"") {
+                    let val_start = dt_pos + "datetime=\"".len();
+                    if let Some(dt_end) = rt_slice[val_start..].find('"') {
+                        let dt = rt_slice[val_start..val_start + dt_end].trim();
+                        if !dt.is_empty() {
+                            published_at = Some(dt.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut search_from = 0usize;
+        let mut matched_url: Option<String> = None;
+        while let Some(rel_href) = seg[search_from..].find("href=\"") {
+            let val_start = search_from + rel_href + "href=\"".len();
+            let Some(val_end_rel) = seg[val_start..].find('"') else {
+                break;
+            };
+            let href = seg[val_start..val_start + val_end_rel].trim();
+            let href_lower = href.to_ascii_lowercase();
+            if href_lower.starts_with(&prefix_rel_lower) && href_lower.contains("/releases/download/") {
+                matched_url = Some(format!("https://github.com{}", href));
+                break;
+            } else if href_lower.starts_with(&prefix_abs_lower)
+                && href_lower.contains("/releases/download/")
+            {
+                matched_url = Some(href.to_string());
+                break;
+            }
+            search_from = val_start + val_end_rel + 1;
+        }
+
+        let Some(dl_url) = matched_url else {
+            continue;
+        };
+        let path_part = dl_url.split(['?', '#']).next().unwrap_or(&dl_url);
+        let Some(raw_name) = path_part.rsplit('/').next().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let name = urlencoding::decode(raw_name)
+            .map(|c| c.into_owned())
+            .unwrap_or_else(|_| raw_name.to_string());
+        let digest = extract_sha256_digest(seg);
+        assets.push(GitHubAsset {
+            name,
+            browser_download_url: dl_url,
+            digest,
+        });
+    }
+
+    (assets, published_at)
 }
 
 pub fn normalize_update_url(raw: &str) -> Result<(String, bool)> {
@@ -596,13 +715,65 @@ impl UpdateManager {
             req = req.header("Accept", "application/vnd.github+json");
         }
 
-        let body_res = match req.send().await {
-            Ok(resp) if resp.status().is_success() => resp.text().await.map_err(|e| anyhow!(e)),
-            Ok(resp) => Err(anyhow!("HTTP_{}", resp.status().as_u16())),
+        let mut primary_rate_limited = false;
+        let primary_res = match req.send().await {
+            Ok(resp) if resp.status().is_success() => resp
+                .text()
+                .await
+                .map_err(|e| anyhow!(e))
+                .and_then(|b| parse_update_payload(&b, is_github)),
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                let rl_zero = resp
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.trim() == "0")
+                    .unwrap_or(false);
+                if code == 403 || code == 429 || rl_zero {
+                    primary_rate_limited = true;
+                    Err(anyhow!("UPDATE_RATE_LIMIT"))
+                } else {
+                    Err(anyhow!("HTTP_{}", code))
+                }
+            }
             Err(e) => Err(anyhow!(e)),
         };
 
-        let parsed = match body_res.and_then(|b| parse_update_payload(&b, is_github)) {
+        let parsed = match primary_res {
+            Ok(p) => Ok(p),
+            Err(primary_err) => {
+                if is_github {
+                    if let Some((owner, repo)) = extract_github_owner_repo(&norm_url) {
+                        log_warn!(
+                            "Primary GitHub API update check failed ({}), falling back to web release endpoints",
+                            primary_err
+                        );
+                        match self.fetch_github_web_fallback(&owner, &repo).await {
+                            Ok(fb) => Ok(fb),
+                            Err(fb_err) => {
+                                let fb_msg = fb_err.to_string();
+                                if primary_rate_limited
+                                    && (fb_msg.contains("HTTP_403")
+                                        || fb_msg.contains("HTTP_429")
+                                        || fb_msg.contains("UPDATE_RATE_LIMIT"))
+                                {
+                                    Err(anyhow!("UPDATE_RATE_LIMIT"))
+                                } else {
+                                    Err(fb_err)
+                                }
+                            }
+                        }
+                    } else {
+                        Err(primary_err)
+                    }
+                } else {
+                    Err(primary_err)
+                }
+            }
+        };
+
+        let parsed = match parsed {
             Ok(p) => p,
             Err(e) => {
                 let mut st = self.state.write().await;
@@ -641,6 +812,75 @@ impl UpdateManager {
         drop(st);
         self.emit_state(&snap).await;
         snap
+    }
+
+    async fn fetch_github_web_fallback(&self, owner: &str, repo: &str) -> Result<ParsedUpdate> {
+        let latest_url = format!("https://github.com/{}/{}/releases/latest", owner, repo);
+        let resp = self
+            .http
+            .get(&latest_url)
+            .header("User-Agent", format!("TakedaLive/{}", APP_VERSION))
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .context("github web releases/latest")?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP_{}", resp.status().as_u16()));
+        }
+        let final_url = resp.url().to_string();
+        let body = resp.text().await.context("read releases/latest body")?;
+        let raw_tag = parse_github_latest_tag_json(&body, &final_url)
+            .ok_or_else(|| anyhow!("MISSING_VERSION"))?;
+        let version = raw_tag.trim().trim_start_matches(['v', 'V']).to_string();
+        if version.is_empty() {
+            return Err(anyhow!("MISSING_VERSION"));
+        }
+        let release_page = format!(
+            "https://github.com/{}/{}/releases/tag/{}",
+            owner, repo, raw_tag
+        );
+
+        let assets_url = format!(
+            "https://github.com/{}/{}/releases/expanded_assets/{}",
+            owner, repo, raw_tag
+        );
+        let mut download_url = None;
+        let mut asset_name = None;
+        let mut expected_sha256 = None;
+        let mut published_at = None;
+        if let Ok(a_resp) = self
+            .http
+            .get(&assets_url)
+            .header("User-Agent", format!("TakedaLive/{}", APP_VERSION))
+            .header("Accept", "text/html")
+            .send()
+            .await
+        {
+            if a_resp.status().is_success() {
+                if let Ok(html) = a_resp.text().await {
+                    let (assets, pub_at) = parse_github_expanded_assets_html(&html, owner, repo);
+                    published_at = pub_at;
+                    if let Some(asset) = pick_windows_asset(&assets) {
+                        download_url = Some(asset.browser_download_url.clone());
+                        asset_name = Some(derive_asset_name(
+                            &asset.browser_download_url,
+                            Some(asset.name.clone()),
+                        ));
+                        expected_sha256 = normalize_sha256(asset.digest.clone());
+                    }
+                }
+            }
+        }
+
+        Ok(ParsedUpdate {
+            version,
+            notes: String::new(),
+            published_at,
+            download_url,
+            release_page: Some(release_page),
+            asset_name,
+            expected_sha256,
+        })
     }
 
     pub fn cancel_download(&self) {
@@ -1092,5 +1332,88 @@ mod tests {
         assert!(!out.contains("5A105154D0ECB503096E68"));
         assert!(!out.contains("First-time"));
         assert!(!out.contains("**"));
+    }
+
+    #[test]
+    fn extract_github_owner_repo_cases() {
+        assert_eq!(
+            extract_github_owner_repo(
+                "https://api.github.com/repos/Laoshirenxiaohuang/TakedaLive/releases/latest"
+            ),
+            Some(("Laoshirenxiaohuang".to_string(), "TakedaLive".to_string()))
+        );
+        assert_eq!(
+            extract_github_owner_repo("https://api.github.com/repos/foo/bar.git/releases/latest"),
+            Some(("foo".to_string(), "bar".to_string()))
+        );
+        assert_eq!(
+            extract_github_owner_repo("https://example.com/update.json"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_github_latest_tag_json_and_url_fallback() {
+        assert_eq!(
+            parse_github_latest_tag_json(
+                r#"{"id":499778376,"tag_name":"v1.5.0"}"#,
+                "https://github.com/o/r/releases/tag/v1.4.9"
+            ),
+            Some("v1.5.0".to_string())
+        );
+        assert_eq!(
+            parse_github_latest_tag_json(
+                "not json",
+                "https://github.com/o/r/releases/tag/v1.5.0?foo=bar"
+            ),
+            Some("v1.5.0".to_string())
+        );
+        assert_eq!(
+            parse_github_latest_tag_json("{}", "https://github.com/o/r/releases"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_github_expanded_assets_html_ignores_source_zip_and_extracts_sha256() {
+        let html = r#"
+<div class="Box">
+  <ul>
+    <li class="Box-row">
+      <a href="/Laoshirenxiaohuang/TakedaLive/releases/download/v1.5.0/TakedaLive-Android.apk" rel="nofollow">
+        <span>TakedaLive-Android.apk</span>
+      </a>
+      <span class="Truncate-text">sha256:4cfe6d04d2d3c226dc5db896625002673ce1910107704cfc6220857138b1cca1</span>
+      <relative-time datetime="2026-12-27T16:50:07Z">2026-12-27T16:50:07Z</relative-time>
+    </li>
+    <li class="Box-row">
+      <a href="/Laoshirenxiaohuang/TakedaLive/releases/download/v1.5.0/TKLive-v1.5.0-win64.zip" rel="nofollow">
+        <span>TKLive-v1.5.0-win64.zip</span>
+      </a>
+      <span class="Truncate-text">sha256:fefade523752587f673c0650a8c32d584c3069a202b1629445efe2258daa0485</span>
+      <relative-time datetime="2026-12-27T16:50:08Z">2026-12-27T16:50:08Z</relative-time>
+    </li>
+    <li class="Box-row">
+      <a href="/Laoshirenxiaohuang/TakedaLive/archive/refs/tags/v1.5.0.zip" rel="nofollow">
+        <span>Source code</span> (zip)
+      </a>
+    </li>
+  </ul>
+</div>
+"#;
+        let (assets, pub_at) =
+            parse_github_expanded_assets_html(html, "Laoshirenxiaohuang", "TakedaLive");
+        assert_eq!(assets.len(), 2);
+        assert_eq!(pub_at.as_deref(), Some("2026-12-27T16:50:07Z"));
+        let win = pick_windows_asset(&assets).unwrap();
+        assert_eq!(win.name, "TKLive-v1.5.0-win64.zip");
+        assert_eq!(
+            win.browser_download_url,
+            "https://github.com/Laoshirenxiaohuang/TakedaLive/releases/download/v1.5.0/TKLive-v1.5.0-win64.zip"
+        );
+        assert_eq!(
+            win.digest.as_deref(),
+            Some("sha256:fefade523752587f673c0650a8c32d584c3069a202b1629445efe2258daa0485")
+        );
     }
 }
