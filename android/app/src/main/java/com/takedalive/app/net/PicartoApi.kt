@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -16,7 +17,8 @@ import java.util.concurrent.ConcurrentHashMap
 data class EdgeProbeResult(
     val edge: String,
     val ok: Boolean,
-    val latencyMs: Long?
+    val latencyMs: Long?,
+    val speedKbps: Long? = null
 )
 
 data class PicartoStatus(
@@ -36,7 +38,9 @@ data class PicartoStatus(
     val edgeOrigin: String?,
     val videoInfo: String?,
     val checkedAt: String,
-    val edgeLatencyMs: Long? = null
+    val edgeLatencyMs: Long? = null,
+    val edgeSpeedKbps: Long? = null,
+    val videoBitrateKbps: Long? = null
 )
 
 object PicartoApi {
@@ -49,7 +53,15 @@ object PicartoApi {
         "edge1-eu-west"
     )
     private const val EDGE_CACHE_TTL_MS = 5 * 60 * 1000L
-    private val edgeCache = ConcurrentHashMap<String, Triple<String, Long, Long>>()
+    private data class EdgeCacheEntry(val edge: String, val latencyMs: Long, val speedKbps: Long?, val cachedAt: Long)
+    private val edgeCache = ConcurrentHashMap<String, EdgeCacheEntry>()
+
+    fun sortEdgeProbeResults(results: List<EdgeProbeResult>): List<EdgeProbeResult> =
+        results.sortedWith(
+            compareBy<EdgeProbeResult> { if (it.ok) 0 else 1 }
+                .thenByDescending { it.speedKbps ?: 0L }
+                .thenBy { it.latencyMs ?: Long.MAX_VALUE }
+        )
 
     fun clearEdgeCache() {
         edgeCache.clear()
@@ -89,16 +101,112 @@ object PicartoApi {
         }
     }.getOrNull()
 
+    private fun resolveLastNonPlaylistLine(baseUrl: String, m3u8Body: String, wantPlaylist: Boolean): String? {
+        val baseUri = baseUrl.toHttpUrlOrNull() ?: return null
+        val lines = m3u8Body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
+        val matched = if (wantPlaylist) {
+            lines.lastOrNull { it.lowercase(Locale.US).contains(".m3u8") }
+        } else {
+            lines.lastOrNull { !it.lowercase(Locale.US).substringBefore('?').endsWith(".m3u8") }
+        }
+        return matched?.let { baseUri.resolve(it)?.toString() }
+    }
+
+    private fun measureEdgeThroughputKbps(
+        edgeBase: String,
+        streamName: String,
+        mistBody: String,
+        maxTimeMs: Long
+    ): Long? = runCatching {
+        val deadline = System.currentTimeMillis() + maxTimeMs
+        var hlsUrl: String? = null
+        val sources = JSONObject(mistBody).optJSONArray("source")
+        if (sources != null) {
+            for (i in 0 until sources.length()) {
+                val src = sources.optJSONObject(i) ?: continue
+                if (src.optString("type").contains("mpegurl", ignoreCase = true)) {
+                    val u = src.optString("url").takeIf { it.isNotBlank() && it != "null" }
+                    if (u != null) {
+                        hlsUrl = u
+                        break
+                    }
+                }
+            }
+        }
+        val masterUrl = hlsUrl ?: "${edgeBase.trimEnd('/')}/stream/hls/${encodeUrl(streamName)}/index.m3u8"
+        val masterReq = Request.Builder()
+            .url(masterUrl)
+            .header("User-Agent", HttpClients.DESKTOP_UA)
+            .header("Referer", "https://picarto.tv/")
+            .build()
+        val masterBody = HttpClients.probe.newCall(masterReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            resp.body?.string().orEmpty()
+        }
+        var mediaUrl = masterUrl
+        var mediaBody = masterBody
+        var segUrl = resolveLastNonPlaylistLine(mediaUrl, mediaBody, wantPlaylist = false)
+        if (segUrl == null) {
+            val subUrl = resolveLastNonPlaylistLine(masterUrl, masterBody, wantPlaylist = true) ?: return@runCatching null
+            if (System.currentTimeMillis() >= deadline) return@runCatching null
+            mediaUrl = subUrl
+            val subReq = Request.Builder()
+                .url(mediaUrl)
+                .header("User-Agent", HttpClients.DESKTOP_UA)
+                .header("Referer", "https://picarto.tv/")
+                .build()
+            mediaBody = HttpClients.probe.newCall(subReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+            segUrl = resolveLastNonPlaylistLine(mediaUrl, mediaBody, wantPlaylist = false)
+        }
+        if (segUrl == null || deadline - System.currentTimeMillis() < 250L) return@runCatching null
+
+        val segReq = Request.Builder()
+            .url(segUrl)
+            .header("User-Agent", HttpClients.DESKTOP_UA)
+            .header("Referer", "https://picarto.tv/")
+            .build()
+        val started = System.currentTimeMillis()
+        var totalBytes = 0L
+        val targetBytes = 256 * 1024L
+        val buf = ByteArray(16 * 1024)
+        HttpClients.probe.newCall(segReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val stream = resp.body?.byteStream() ?: return@runCatching null
+            stream.use { inp ->
+                while (totalBytes < targetBytes && System.currentTimeMillis() < deadline) {
+                    val n = inp.read(buf)
+                    if (n <= 0) break
+                    totalBytes += n
+                }
+            }
+        }
+        val elapsedMs = System.currentTimeMillis() - started
+        if (totalBytes >= 16 * 1024L && elapsedMs >= 50L) {
+            Math.round((totalBytes.toDouble() / (elapsedMs / 1000.0)) / 1024.0)
+        } else {
+            null
+        }
+    }.getOrNull()
+
     suspend fun probeEdges(streamName: String): List<EdgeProbeResult> = withContext(Dispatchers.IO) {
-        coroutineScope {
+        val list = coroutineScope {
             KNOWN_EDGES.map { edge ->
                 async {
-                    val res = fetchMistJson(edgeBaseUrl(edge), streamName)
-                    if (res != null) EdgeProbeResult(edge, true, res.second)
-                    else EdgeProbeResult(edge, false, null)
+                    val base = edgeBaseUrl(edge)
+                    val res = fetchMistJson(base, streamName)
+                    if (res != null) {
+                        val sp = measureEdgeThroughputKbps(base, streamName, res.first, 2500L)
+                        EdgeProbeResult(edge, true, res.second, sp)
+                    } else {
+                        EdgeProbeResult(edge, false, null, null)
+                    }
                 }
-            }.awaitAll().sortedWith(compareBy<EdgeProbeResult> { if (it.ok) 0 else 1 }.thenBy { it.latencyMs ?: Long.MAX_VALUE })
+            }.awaitAll()
         }
+        sortEdgeProbeResults(list)
     }
 
     suspend fun fetchStatus(rawChannel: String, preferredEdge: String = EDGE_AUTO): PicartoStatus = withContext(Dispatchers.IO) {
@@ -181,30 +289,57 @@ object PicartoApi {
                 }
             } else {
                 val now = System.currentTimeMillis()
-                val cached = edgeCache[chKey]?.takeIf { now - it.third < EDGE_CACHE_TTL_MS }
+                val cached = edgeCache[chKey]?.takeIf { now - it.cachedAt < EDGE_CACHE_TTL_MS }
                 if (cached != null) {
-                    val cBase = edgeBaseUrl(cached.first)
+                    val cBase = edgeBaseUrl(cached.edge)
                     fetchMistJson(cBase, streamName)?.let {
                         chosenBase = cBase
                         chosenBody = it.first
-                        status = status.copy(edgeOrigin = cached.first, edgeLatencyMs = it.second)
-                        edgeCache[chKey] = Triple(cached.first, it.second, now)
+                        status = status.copy(
+                            edgeOrigin = cached.edge,
+                            edgeLatencyMs = it.second,
+                            edgeSpeedKbps = cached.speedKbps
+                        )
+                        edgeCache[chKey] = EdgeCacheEntry(cached.edge, it.second, cached.speedKbps, now)
                     }
                 }
                 if (chosenBody == null) {
-                    val best = coroutineScope {
+                    val responders = coroutineScope {
                         KNOWN_EDGES.map { edge ->
                             async {
                                 val base = edgeBaseUrl(edge)
                                 fetchMistJson(base, streamName)?.let { (b, ms) -> Triple(edge, b, ms) }
                             }
-                        }.awaitAll().filterNotNull().minByOrNull { it.third }
+                        }.awaitAll().filterNotNull().sortedBy { it.third }
                     }
-                    if (best != null) {
-                        chosenBase = edgeBaseUrl(best.first)
-                        chosenBody = best.second
-                        status = status.copy(edgeOrigin = best.first, edgeLatencyMs = best.third)
-                        edgeCache[chKey] = Triple(best.first, best.third, System.currentTimeMillis())
+                    val topK = responders.take(3)
+                    val measured = coroutineScope {
+                        topK.map { (edge, b, ms) ->
+                            async {
+                                val sp = measureEdgeThroughputKbps(edgeBaseUrl(edge), streamName, b, 1800L)
+                                EdgeProbeResult(edge, true, ms, sp) to b
+                            }
+                        }.awaitAll()
+                    }
+                    val bestPair = measured.minWithOrNull(
+                        compareBy<Pair<EdgeProbeResult, String>> { -(it.first.speedKbps ?: 0L) }
+                            .thenBy { it.first.latencyMs ?: Long.MAX_VALUE }
+                    )
+                    if (bestPair != null) {
+                        val (info, b) = bestPair
+                        chosenBase = edgeBaseUrl(info.edge)
+                        chosenBody = b
+                        status = status.copy(
+                            edgeOrigin = info.edge,
+                            edgeLatencyMs = info.latencyMs,
+                            edgeSpeedKbps = info.speedKbps
+                        )
+                        edgeCache[chKey] = EdgeCacheEntry(
+                            info.edge,
+                            info.latencyMs ?: 0L,
+                            info.speedKbps,
+                            System.currentTimeMillis()
+                        )
                     } else {
                         fetchMistJson(defaultLb, streamName)?.let {
                             chosenBody = it.first
@@ -351,14 +486,20 @@ object PicartoApi {
         }
 
         var videoInfo = current.videoInfo
+        var videoBitrateKbps = current.videoBitrateKbps
         val tracks = mist.optJSONObject("meta")?.optJSONObject("tracks")
         if (tracks != null) {
             val parts = mutableListOf<String>()
+            var totalBps = 0L
             val keys = tracks.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
                 val v = tracks.optJSONObject(k) ?: continue
-                when (v.optString("type")) {
+                val tType = v.optString("type")
+                if (tType == "video" || tType == "audio") {
+                    totalBps += v.optLong("bps", 0L).coerceAtLeast(0L)
+                }
+                when (tType) {
                     "video" -> {
                         val w = v.optLong("width", 0L)
                         val h = v.optLong("height", 0L)
@@ -379,12 +520,16 @@ object PicartoApi {
             if (parts.isNotEmpty()) {
                 videoInfo = parts.joinToString(" / ")
             }
+            if (totalBps > 0L) {
+                videoBitrateKbps = (totalBps + 512L) / 1024L
+            }
         }
 
         return current.copy(
             hlsUrl = hlsUrl,
             mp4Url = mp4Url,
-            videoInfo = videoInfo
+            videoInfo = videoInfo,
+            videoBitrateKbps = videoBitrateKbps
         )
     }
 }

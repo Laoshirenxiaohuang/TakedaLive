@@ -88,4 +88,37 @@ class PicartoApiTest {
         assertEquals("auto", PicartoApi.normalizeEdge("bad-edge"))
         assertEquals("https://edge1-us-miami.picarto.tv", PicartoApi.edgeBaseUrl("edge1-us-miami"))
     }
+
+    @Test
+    fun mergeMistExtractsBitrateAndSortPrefersThroughput() {
+        val base = PicartoApi.parseInternDetail(
+            "TakedaHiromitu01",
+            "01:30:00",
+            """{"channel":{"name":"TakedaHiromitu01","online":true}}"""
+        ).first
+        val mistJson = """
+            {
+              "source": [],
+              "meta": {
+                "tracks": {
+                  "v": { "type": "video", "codec": "H264", "width": 1280, "height": 720, "fpks": 30000, "bps": 437518 },
+                  "a": { "type": "audio", "codec": "AAC", "rate": 48000, "bps": 16000 }
+                }
+              }
+            }
+        """.trimIndent()
+        val merged = PicartoApi.mergeMistJson(base, mistJson)
+        assertEquals(443L, merged.videoBitrateKbps)
+
+        val sorted = PicartoApi.sortEdgeProbeResults(
+            listOf(
+                com.takedalive.app.net.EdgeProbeResult("la", true, 150L, 68L),
+                com.takedalive.app.net.EdgeProbeResult("eu", true, 210L, 220L),
+                com.takedalive.app.net.EdgeProbeResult("dead", false, null, null)
+            )
+        )
+        assertEquals("eu", sorted[0].edge)
+        assertEquals("la", sorted[1].edge)
+        assertEquals("dead", sorted[2].edge)
+    }
 }

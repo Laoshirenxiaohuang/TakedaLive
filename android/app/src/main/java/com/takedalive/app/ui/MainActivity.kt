@@ -57,6 +57,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -113,6 +114,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     }
 
     private var player: ExoPlayer? = null
+    private var bandwidthMeter: DefaultBandwidthMeter? = null
     private var currentStreamUrl: String? = null
     private var currentPicarto: PicartoStatus? = null
     private var chatAutoScroll = true
@@ -311,8 +313,12 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             .setFallbackMinPlaybackSpeed(0.96f)
             .setFallbackMaxPlaybackSpeed(1.08f)
             .build()
+        val bm = DefaultBandwidthMeter.Builder(this).build()
+        bandwidthMeter = bm
         val dataSourceFactory = OkHttpDataSource.Factory(HttpClients.media)
+            .setTransferListener(bm)
         val exo = ExoPlayer.Builder(this)
+            .setBandwidthMeter(bm)
             .setLoadControl(loadControl)
             .setLivePlaybackSpeedControl(liveSpeed)
             .setMediaSourceFactory(
@@ -1507,7 +1513,10 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         val metaParts = mutableListOf<String>()
         p.videoInfo?.let { metaParts.add(it) }
         p.edgeOrigin?.let {
-            val edgeLabel = if (p.edgeLatencyMs != null) "$it (${p.edgeLatencyMs}ms)" else it
+            val parts = mutableListOf<String>()
+            p.edgeLatencyMs?.let { ms -> parts.add("${ms}ms") }
+            p.edgeSpeedKbps?.let { sp -> parts.add("${sp} KB/s") }
+            val edgeLabel = if (parts.isNotEmpty()) "$it (${parts.joinToString(" · ")})" else it
             metaParts.add(edgeLabel)
         }
         metaParts.add(p.checkedAt)
@@ -1610,8 +1619,15 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         val offsetMs = exo.currentLiveOffset
         val aheadSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000.0
 
-        binding.tvHudBuf.text = String.format(Locale.US, "BUF %.1fs", aheadSec)
+        val bwKbps = ((bandwidthMeter?.bitrateEstimate ?: 0L) / 8L / 1024L).coerceAtLeast(0L)
+        val reqKbps = currentPicarto?.videoBitrateKbps ?: 0L
+        binding.tvHudBuf.text = if (bwKbps > 0L) {
+            String.format(Locale.US, "BUF %.1fs · %d KB/s", aheadSec, bwKbps)
+        } else {
+            String.format(Locale.US, "BUF %.1fs", aheadSec)
+        }
         val bufColor = when {
+            bwKbps > 0L && reqKbps > 0L && bwKbps < reqKbps * 0.72 && aheadSec < 2.0 -> "#FCA5A5"
             aheadSec >= 4.0 -> "#6EE7B7"
             aheadSec < 2.0 -> "#FCD34D"
             else -> "#F4F4F6"

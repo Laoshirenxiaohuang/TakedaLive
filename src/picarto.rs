@@ -28,6 +28,7 @@ pub struct EdgeProbeResult {
     pub edge: String,
     pub ok: bool,
     pub latency_ms: Option<u64>,
+    pub speed_kbps: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +49,8 @@ pub struct PicartoStatus {
     pub stream_name: Option<String>,
     pub edge_origin: Option<String>,
     pub edge_latency_ms: Option<u64>,
+    pub edge_speed_kbps: Option<u64>,
+    pub video_bitrate_kbps: Option<u64>,
     pub video_info: Option<String>,
     pub checked_at: String,
 }
@@ -125,9 +128,9 @@ struct MistSource {
     url: Option<String>,
 }
 
-static EDGE_CACHE: OnceLock<Mutex<HashMap<String, (String, u64, Instant)>>> = OnceLock::new();
+static EDGE_CACHE: OnceLock<Mutex<HashMap<String, (String, u64, Option<u64>, Instant)>>> = OnceLock::new();
 
-fn edge_cache() -> &'static Mutex<HashMap<String, (String, u64, Instant)>> {
+fn edge_cache() -> &'static Mutex<HashMap<String, (String, u64, Option<u64>, Instant)>> {
     EDGE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -200,6 +203,128 @@ async fn fetch_mist_json(
     Some((mist, latency))
 }
 
+pub fn sort_edge_probe_results(results: &mut [EdgeProbeResult]) {
+    results.sort_by_key(|r| match (r.ok, r.speed_kbps, r.latency_ms) {
+        (true, sp, ms) => (0u8, std::cmp::Reverse(sp.unwrap_or(0)), ms.unwrap_or(u64::MAX)),
+        _ => (1u8, std::cmp::Reverse(0), u64::MAX),
+    });
+}
+
+async fn measure_edge_throughput_kbps(
+    client: &Client,
+    edge_base: &str,
+    stream_name: &str,
+    mist: &MistJson,
+    max_time: Duration,
+) -> Option<u64> {
+    use futures_util::StreamExt;
+    let deadline = Instant::now() + max_time;
+    let hls_url = mist
+        .source
+        .as_ref()
+        .and_then(|sources| {
+            sources.iter().find_map(|s| {
+                if s.mime.as_deref().unwrap_or("").contains("mpegurl") {
+                    s.url.clone()
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or_else(|| {
+            format!(
+                "{}/stream/hls/{}/index.m3u8",
+                edge_base.trim_end_matches('/'),
+                urlencoding::encode(stream_name)
+            )
+        });
+
+    let playlist_body = tokio::time::timeout(
+        Duration::from_secs(2),
+        client
+            .get(&hls_url)
+            .header("Referer", "https://picarto.tv/")
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?
+    .text()
+    .await
+    .ok()?;
+
+    let mut media_url = hls_url.clone();
+    let mut media_body = playlist_body.clone();
+    if extract_segment_urls(&media_url, &media_body, 1).is_empty() {
+        let base = Url::parse(&hls_url).ok()?;
+        let sub_rel = playlist_body
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .last()?;
+        let sub_url = base.join(sub_rel).ok()?;
+        media_url = sub_url.to_string();
+        if Instant::now() >= deadline {
+            return None;
+        }
+        media_body = tokio::time::timeout(
+            Duration::from_secs(2),
+            client
+                .get(&media_url)
+                .header("Referer", "https://picarto.tv/")
+                .send(),
+        )
+        .await
+        .ok()?
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+    }
+
+    let seg_url = extract_segment_urls(&media_url, &media_body, 1).into_iter().next()?;
+    let rem = deadline.saturating_duration_since(Instant::now());
+    if rem < Duration::from_millis(250) {
+        return None;
+    }
+    let started = Instant::now();
+    let resp = tokio::time::timeout(
+        rem,
+        client
+            .get(&seg_url)
+            .header("Referer", "https://picarto.tv/")
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+
+    let mut stream = resp.bytes_stream();
+    let mut total_bytes: usize = 0;
+    const TARGET_BYTES: usize = 256 * 1024;
+    while total_bytes < TARGET_BYTES {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(left, stream.next()).await {
+            Ok(Some(Ok(chunk))) => total_bytes += chunk.len(),
+            _ => break,
+        }
+    }
+
+    let elapsed = started.elapsed();
+    if total_bytes >= 16 * 1024 && elapsed >= Duration::from_millis(50) {
+        let kbps = (total_bytes as f64 / elapsed.as_secs_f64() / 1024.0).round() as u64;
+        Some(kbps)
+    } else {
+        None
+    }
+}
+
 pub async fn probe_edges(client: &Client, stream_name: &str) -> Vec<EdgeProbeResult> {
     let futs = KNOWN_EDGES.iter().map(|edge| {
         let client = client.clone();
@@ -208,24 +333,33 @@ pub async fn probe_edges(client: &Client, stream_name: &str) -> Vec<EdgeProbeRes
         async move {
             let base = edge_base_url(&edge_str);
             match fetch_mist_json(&client, &base, &sname, Duration::from_secs(4)).await {
-                Some((_, ms)) => EdgeProbeResult {
-                    edge: edge_str,
-                    ok: true,
-                    latency_ms: Some(ms),
-                },
+                Some((mist, ms)) => {
+                    let speed_kbps = measure_edge_throughput_kbps(
+                        &client,
+                        &base,
+                        &sname,
+                        &mist,
+                        Duration::from_millis(2500),
+                    )
+                    .await;
+                    EdgeProbeResult {
+                        edge: edge_str,
+                        ok: true,
+                        latency_ms: Some(ms),
+                        speed_kbps,
+                    }
+                }
                 None => EdgeProbeResult {
                     edge: edge_str,
                     ok: false,
                     latency_ms: None,
+                    speed_kbps: None,
                 },
             }
         }
     });
     let mut results = join_all(futs).await;
-    results.sort_by_key(|r| match (r.ok, r.latency_ms) {
-        (true, Some(ms)) => (0u8, ms),
-        _ => (1u8, u64::MAX),
-    });
+    sort_edge_probe_results(&mut results);
     results
 }
 
@@ -246,8 +380,12 @@ fn apply_mist_json(status: &mut PicartoStatus, mist: MistJson) {
     if let Some(meta) = mist.meta {
         if let Some(tracks) = meta.get("tracks").and_then(|t| t.as_object()) {
             let mut parts = Vec::new();
+            let mut total_bps: u64 = 0;
             for (_k, v) in tracks {
                 let ttype = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                if ttype == "video" || ttype == "audio" {
+                    total_bps = total_bps.saturating_add(v.get("bps").and_then(|x| x.as_u64()).unwrap_or(0));
+                }
                 if ttype == "video" {
                     let w = v.get("width").and_then(|x| x.as_u64()).unwrap_or(0);
                     let h = v.get("height").and_then(|x| x.as_u64()).unwrap_or(0);
@@ -265,6 +403,9 @@ fn apply_mist_json(status: &mut PicartoStatus, mist: MistJson) {
             }
             if !parts.is_empty() {
                 status.video_info = Some(parts.join(" / "));
+            }
+            if total_bps > 0 {
+                status.video_bitrate_kbps = Some((total_bps + 512) / 1024);
             }
         }
     }
@@ -306,6 +447,8 @@ pub async fn fetch_picarto_status(
         stream_name: None,
         edge_origin: None,
         edge_latency_ms: None,
+        edge_speed_kbps: None,
+        video_bitrate_kbps: None,
         video_info: None,
         checked_at: checked_at.clone(),
     };
@@ -425,16 +568,16 @@ pub async fn fetch_picarto_status(
             }
         } else {
             let cached_edge = edge_cache().lock().ok().and_then(|g| {
-                g.get(&ch_key).and_then(|(edge, ms, at)| {
+                g.get(&ch_key).and_then(|(edge, ms, sp, at)| {
                     if at.elapsed() < EDGE_CACHE_TTL {
-                        Some((edge.clone(), *ms))
+                        Some((edge.clone(), *ms, *sp))
                     } else {
                         None
                     }
                 })
             });
 
-            if let Some((edge, cached_ms)) = cached_edge {
+            if let Some((edge, cached_ms, cached_sp)) = cached_edge {
                 let cbase = edge_base_url(&edge);
                 if let Some((mist, ms)) =
                     fetch_mist_json(client, &cbase, &stream_name, Duration::from_secs(4)).await
@@ -442,9 +585,10 @@ pub async fn fetch_picarto_status(
                     chosen_base = cbase;
                     status.edge_origin = Some(edge.clone());
                     status.edge_latency_ms = Some(ms);
+                    status.edge_speed_kbps = cached_sp;
                     chosen_mist = Some(mist);
                     if let Ok(mut g) = edge_cache().lock() {
-                        g.insert(ch_key.clone(), (edge, ms.min(cached_ms.saturating_add(500)), Instant::now()));
+                        g.insert(ch_key.clone(), (edge, ms.min(cached_ms.saturating_add(500)), cached_sp, Instant::now()));
                     }
                 }
             }
@@ -467,19 +611,43 @@ pub async fn fetch_picarto_status(
                             .map(|(mist, ms)| (edge, base, mist, ms))
                     }
                 });
-                let results = join_all(futs).await;
-                let best = results
+                let mut responders: Vec<_> = join_all(futs).await.into_iter().flatten().collect();
+                responders.sort_by_key(|(_, _, _, ms)| *ms);
+                let top_k: Vec<_> = responders.into_iter().take(3).collect();
+                let sp_futs = top_k.into_iter().map(|(edge, base, mist, ms)| {
+                    let c = client.clone();
+                    let sname = stream_name.clone();
+                    async move {
+                        let speed = measure_edge_throughput_kbps(
+                            &c,
+                            &base,
+                            &sname,
+                            &mist,
+                            Duration::from_millis(1800),
+                        )
+                        .await;
+                        (edge, base, mist, ms, speed)
+                    }
+                });
+                let best = join_all(sp_futs)
+                    .await
                     .into_iter()
-                    .flatten()
-                    .min_by_key(|(_, _, _, ms)| *ms);
-                if let Some((edge, base, mist, ms)) = best {
-                    log_info!("Auto-selected fastest Picarto edge for {}: {} ({}ms)", status.channel, edge, ms);
+                    .min_by_key(|(_, _, _, ms, sp)| (std::cmp::Reverse(sp.unwrap_or(0)), *ms));
+                if let Some((edge, base, mist, ms, sp)) = best {
+                    log_info!(
+                        "Auto-selected fastest Picarto edge for {}: {} ({}ms, {:?} KB/s)",
+                        status.channel,
+                        edge,
+                        ms,
+                        sp
+                    );
                     chosen_base = base;
                     status.edge_origin = Some(edge.clone());
                     status.edge_latency_ms = Some(ms);
+                    status.edge_speed_kbps = sp;
                     chosen_mist = Some(mist);
                     if let Ok(mut g) = edge_cache().lock() {
-                        g.insert(ch_key, (edge, ms, Instant::now()));
+                        g.insert(ch_key, (edge, ms, sp, Instant::now()));
                     }
                 } else if let Some((mist, ms)) =
                     fetch_mist_json(client, &default_lb, &stream_name, Duration::from_secs(4)).await
@@ -790,5 +958,58 @@ mod tests {
         assert!(cache.get("https://edge/seg0.ts").await.is_none());
         let len = cache.entries.read().await.len();
         assert_eq!(len, SEG_CACHE_MAX_ENTRIES);
+    }
+
+    #[test]
+    fn apply_mist_json_extracts_video_bitrate_kbps() {
+        let mut status = PicartoStatus {
+            channel: "Test".to_string(),
+            online: true,
+            streaming: true,
+            title: String::new(),
+            viewers: 0,
+            followers: 0,
+            avatar: None,
+            thumbnail: None,
+            last_live: None,
+            adult: false,
+            hls_url: None,
+            mp4_url: None,
+            ws_mp4_url: None,
+            stream_name: None,
+            edge_origin: None,
+            edge_latency_ms: None,
+            edge_speed_kbps: None,
+            video_bitrate_kbps: None,
+            video_info: None,
+            checked_at: "00:00:00".to_string(),
+        };
+        let mist: MistJson = serde_json::from_str(
+            r#"{
+              "meta": {
+                "tracks": {
+                  "v": {"type":"video","codec":"H264","width":1280,"height":720,"fpks":30000,"bps":437518},
+                  "a": {"type":"audio","codec":"AAC","rate":48000,"bps":16000}
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+        apply_mist_json(&mut status, mist);
+        assert_eq!(status.video_bitrate_kbps, Some(443));
+        assert!(status.video_info.as_deref().unwrap_or("").contains("1280x720"));
+    }
+
+    #[test]
+    fn sort_edge_probe_results_prefers_higher_throughput_over_lower_ping() {
+        let mut items = vec![
+            EdgeProbeResult { edge: "la".to_string(), ok: true, latency_ms: Some(150), speed_kbps: Some(68) },
+            EdgeProbeResult { edge: "eu".to_string(), ok: true, latency_ms: Some(210), speed_kbps: Some(220) },
+            EdgeProbeResult { edge: "dead".to_string(), ok: false, latency_ms: None, speed_kbps: None },
+        ];
+        sort_edge_probe_results(&mut items);
+        assert_eq!(items[0].edge, "eu");
+        assert_eq!(items[1].edge, "la");
+        assert_eq!(items[2].edge, "dead");
     }
 }

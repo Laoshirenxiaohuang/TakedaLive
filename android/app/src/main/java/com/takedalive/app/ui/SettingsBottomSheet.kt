@@ -263,8 +263,12 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
                 renderEdgeValue()
                 val ctx = context ?: return@launch
                 val labels = results.map { r ->
-                    if (r.ok && r.latencyMs != null) "${r.edge} (${r.latencyMs}ms)"
-                    else "${r.edge} (${getString(R.string.settings_edge_unreachable)})"
+                    if (r.ok && r.latencyMs != null) {
+                        val sp = if (r.speedKbps != null) " · ${r.speedKbps} KB/s" else ""
+                        "${r.edge} (${r.latencyMs}ms$sp)"
+                    } else {
+                        "${r.edge} (${getString(R.string.settings_edge_unreachable)})"
+                    }
                 }.toTypedArray()
                 androidx.appcompat.app.AlertDialog.Builder(ctx)
                     .setTitle(R.string.settings_edge_probe_title)

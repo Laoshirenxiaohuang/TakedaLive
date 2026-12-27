@@ -2203,6 +2203,21 @@ a {
   color: #fcd34d;
   border-color: rgba(245, 158, 11, 0.45);
 }
+.hud-pill.is-danger {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(127, 29, 29, 0.55);
+}
+.btn.is-keyonly-active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #b45309;
+}
+[data-theme="dark"] .btn.is-keyonly-active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fcd34d;
+}
 
 /* Auto-Update Banner & Settings Card */
 .update-strip {

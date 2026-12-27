@@ -180,6 +180,7 @@
         <div id="playerHud" class="player-hud">
           <span id="playerSpecPill" class="hud-pill mono" style="display:none;"></span>
           <span id="playerBufPill" class="hud-pill mono" style="display:none;"></span>
+          <span id="playerRatePill" class="hud-pill mono" style="display:none;"></span>
           <button id="btnLiveSync" type="button" class="hud-pill hud-btn is-live-edge" onclick="syncToLiveEdge()" data-i18n-title="player.liveSyncHint" title="追到最新直播点 (L)">
             <span class="dot"></span>
             <span id="liveLatencyText" class="mono">LIVE</span>
@@ -260,6 +261,10 @@
             <button id="btnModeHls" type="button" class="seg-btn" onclick="switchPlaybackMode('hls')" data-i18n="stream.hlsPlay">HLS</button>
             <button id="btnModeMp4" type="button" class="seg-btn" onclick="switchPlaybackMode('mp4')" data-i18n="stream.mp4Play">MP4</button>
           </div>
+          <button id="btnKeyonly" type="button" class="btn btn-sm btn-pill" onclick="toggleKeyonlyMode()" data-i18n-title="player.keyonlyHint" title="关键帧省流模式（仅视频关键帧+完整音频，大幅降低带宽需求，仅 WS 模式可用）">
+            <i data-lucide="zap" class="lucide-sm"></i>
+            <span data-i18n="player.keyonly">省流</span>
+          </button>
           <button id="btnSnapshot" type="button" class="btn btn-sm btn-pill" onclick="takeSnapshot()" data-i18n-title="player.snapshotHint" title="高清无损 PNG 截图 (Alt+S)">
             <i data-lucide="camera" class="lucide-sm"></i>
             <span data-i18n="player.snapshot">截图</span>
