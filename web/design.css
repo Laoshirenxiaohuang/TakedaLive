@@ -809,6 +809,76 @@ a {
 .hud-btn.hud-icon { width: 28px; padding: 0; justify-content: center; }
 .hud-btn.is-live-edge .dot { background: #34d399; }
 
+/* Custom Lightweight Player Bottom Controls */
+.player-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9;
+  padding: 24px 12px 10px;
+  background: linear-gradient(to top, rgba(8, 10, 14, 0.82) 0%, rgba(8, 10, 14, 0.42) 60%, transparent 100%);
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  opacity: 0.96;
+  transition: opacity 0.18s ease;
+}
+.player-controls.show { display: flex; }
+.pctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pctrl-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pctrl-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(11, 13, 18, 0.58);
+  backdrop-filter: blur(8px);
+  color: #f4f4f6;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.pctrl-btn:hover {
+  background: rgba(14, 165, 233, 0.85);
+  border-color: rgba(125, 211, 252, 0.65);
+}
+.pctrl-btn:active { transform: scale(0.94); }
+.pctrl-vol {
+  width: 74px;
+  height: 4px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+.pctrl-seek-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pctrl-seek {
+  flex: 1;
+  height: 4px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+.pctrl-time {
+  font-size: 11.5px;
+  color: rgba(244, 244, 246, 0.9);
+  white-space: nowrap;
+}
+
 .comp-head {
   display: flex;
   align-items: center;
@@ -2446,7 +2516,8 @@ a {
    v1.3.0: Auto-Hiding HUD, Canvas Popover, Compact Telemetry, Mini Mode,
            Bookmarks, Sticky Host Bar, Chat Search, Quick Phrases & @container
    ========================================================================== */
-.player-stage.hud-idle:not(.popover-open) .player-hud {
+.player-stage.hud-idle:not(.popover-open) .player-hud,
+.player-stage.hud-idle:not(.popover-open):not(.is-paused) .player-controls:not(:hover) {
   opacity: 0;
   pointer-events: none;
 }

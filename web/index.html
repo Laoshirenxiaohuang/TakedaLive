@@ -174,7 +174,7 @@
     <!-- VIEW 1: LIVE STAGE (100% above the fold at 1380x840) -->
     <section id="viewLive" class="view-pane active">
       <div id="playerStage" class="player-stage">
-        <video id="videoPlayer" controls playsinline autoplay></video>
+        <video id="videoPlayer" playsinline autoplay></video>
         <div id="shutterFlash" class="shutter-flash"></div>
 
         <div id="playerHud" class="player-hud">
@@ -207,6 +207,29 @@
           <button id="btnCanvasZoomIn" type="button" class="hud-pill hud-btn hud-icon" onclick="adjustCanvasZoom(0.25)" data-i18n-title="canvas.zoomIn" title="放大画面">
             <i data-lucide="zoom-in" class="lucide-sm"></i>
           </button>
+        </div>
+
+        <div id="playerControls" class="player-controls" onclick="event.stopPropagation()">
+          <div id="ctrlSeekWrap" class="pctrl-seek-wrap" style="display:none;">
+            <input id="ctrlSeek" type="range" class="pctrl-seek" min="0" max="1000" value="0" step="1">
+            <span id="ctrlTime" class="pctrl-time mono">00:00 / 00:00</span>
+          </div>
+          <div class="pctrl-row">
+            <div class="pctrl-group">
+              <button id="btnCtrlPlay" type="button" class="pctrl-btn" onclick="togglePlayerPlay()" data-i18n-title="player.playPause" title="播放 / 暂停 (Space)">
+                <i data-lucide="pause" class="lucide-sm"></i>
+              </button>
+              <button id="btnCtrlMute" type="button" class="pctrl-btn" onclick="togglePlayerMute()" data-i18n-title="player.muteToggle" title="静音 / 取消静音 (M)">
+                <i data-lucide="volume-2" class="lucide-sm"></i>
+              </button>
+              <input id="ctrlVolume" type="range" class="pctrl-vol" min="0" max="100" value="100" step="1" data-i18n-title="player.volume" title="音量">
+            </div>
+            <div class="pctrl-group">
+              <button id="btnCtrlFull" type="button" class="pctrl-btn" onclick="togglePlayerFullscreen()" data-i18n-title="player.fullscreen" title="全屏 / 退出全屏 (F)">
+                <i data-lucide="maximize" class="lucide-sm"></i>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div id="localPlayBanner" class="local-play-banner">

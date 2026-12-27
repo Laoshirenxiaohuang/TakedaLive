@@ -38,7 +38,7 @@ data class GitHubWebAsset(
 )
 
 data class UpdateUiState(
-    val currentVersion: String = "1.5.2",
+    val currentVersion: String = "1.5.3",
     val status: String = "idle",
     val latestVersion: String? = null,
     val releaseNotes: String = "",

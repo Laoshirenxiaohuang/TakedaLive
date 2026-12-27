@@ -21,6 +21,7 @@ const LUCIDE_ICONS = {
   "gauge": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   "hard-drive": '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
   "image": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  "maximize": '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
   "maximize-2": '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>',
   "minimize": '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>',
   "minimize-2": '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>',
@@ -28,6 +29,7 @@ const LUCIDE_ICONS = {
   "picture-in-picture-2": '<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>',
   "panel-right": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
   "pin": '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  "pause": '<rect width="4" height="16" x="6" y="4" rx="1"/><rect width="4" height="16" x="14" y="4" rx="1"/>',
   "play": '<polygon points="6 3 20 12 6 21 6 3"/>',
   "plug-zap": '<path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/>',
   "radar": '<path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"/><path d="M4 6h.01"/><path d="M2.29 9.62A10 10 0 1 0 21.31 8.35"/><path d="M16.24 7.76A6 6 0 1 0 8.23 16.67"/><path d="M12 18h.01"/><path d="M17.99 11.66A6 6 0 0 1 15.77 16.67"/><circle cx="12" cy="12" r="2"/><path d="m13.41 10.59 5.66-5.66"/>',
@@ -891,6 +893,7 @@ async function bootstrap() {
   setTheme(currentTheme);
   initChatResizer();
   initHudAutoHide();
+  initPlayerControls();
   toggleMiniMode(miniMode);
   const collapsed = localStorage.getItem('takedalive_chat_collapsed') === '1';
   toggleChatDock(collapsed);
@@ -934,15 +937,11 @@ async function bootstrap() {
       const video = document.getElementById('videoPlayer');
       if (e.code === 'Space') {
         e.preventDefault();
-        if (video.paused) video.play().catch(() => {});
-        else video.pause();
+        togglePlayerPlay();
       } else if (e.key === 'm' || e.key === 'M') {
-        video.muted = !video.muted;
-        toast(video.muted ? t('player.muted') : t('player.unmuted'));
+        togglePlayerMute();
       } else if (e.key === 'f' || e.key === 'F') {
-        const stage = document.getElementById('playerStage');
-        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-        else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+        togglePlayerFullscreen();
       } else if (e.key === 'l' || e.key === 'L') {
         syncToLiveEdge();
       } else if (e.key === 'p' || e.key === 'P') {
@@ -1228,6 +1227,7 @@ function updatePlayerHud() {
 
   const overlayHidden = overlay.classList.contains('hidden');
   hud.classList.toggle('show', overlayHidden);
+  syncPlayerControls();
   if (!overlayHidden) return;
 
   if (video && video.videoWidth > 0 && video.videoHeight > 0) {
@@ -1624,6 +1624,7 @@ function startLivePlayback() {
   fatalNetRetries = 0;
   video.playbackRate = 1.0;
   renderPlaybackModeButtons();
+  syncPlayerControls();
 
   if (playbackMode === 'ws') {
     startWsMp4Playback(video);
@@ -1736,6 +1737,7 @@ function stopLivePlayback() {
   video.playbackRate = 1.0;
   video.removeAttribute('src');
   video.load();
+  syncPlayerControls();
 }
 
 function reloadPlayer() {
@@ -1823,6 +1825,7 @@ function playLocalRecording(fileName) {
   const video = document.getElementById('videoPlayer');
   video.src = `/api/recordings/file/${encodeURIComponent(fileName)}`;
   video.play().catch(() => {});
+  syncPlayerControls();
   toast(t('toast.playingLocal', { file: fileName }));
 }
 
@@ -3100,6 +3103,144 @@ function resetCanvasTransform() {
 }
 
 let _canvasInited = false;
+let canvasWasDragged = false;
+let _pctrlInited = false;
+let _pctrlScrubbing = false;
+
+function setButtonIcon(btn, iconName, cls = 'lucide-sm') {
+  if (!btn || !LUCIDE_ICONS[iconName]) return;
+  btn.innerHTML = `<svg class="lucide ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LUCIDE_ICONS[iconName]}</svg>`;
+}
+
+function fmtMediaTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function togglePlayerPlay() {
+  const video = document.getElementById('videoPlayer');
+  if (!video) return;
+  if (video.paused) video.play().catch(() => {});
+  else video.pause();
+  syncPlayerControls();
+}
+
+function togglePlayerMute() {
+  const video = document.getElementById('videoPlayer');
+  if (!video) return;
+  video.muted = !video.muted;
+  toast(video.muted ? t('player.muted') : t('player.unmuted'));
+  syncPlayerControls();
+}
+
+function togglePlayerFullscreen() {
+  const stage = document.getElementById('playerStage');
+  if (!stage) return;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+}
+
+function syncPlayerControls() {
+  const ctrl = document.getElementById('playerControls');
+  const stage = document.getElementById('playerStage');
+  const overlay = document.getElementById('playerOverlay');
+  const video = document.getElementById('videoPlayer');
+  if (!ctrl || !video) return;
+
+  const overlayHidden = overlay ? overlay.classList.contains('hidden') : true;
+  ctrl.classList.toggle('show', overlayHidden);
+  if (stage) stage.classList.toggle('is-paused', !!video.paused);
+
+  setButtonIcon(document.getElementById('btnCtrlPlay'), video.paused ? 'play' : 'pause');
+  const isMuted = video.muted || video.volume <= 0.001;
+  setButtonIcon(document.getElementById('btnCtrlMute'), isMuted ? 'volume-x' : 'volume-2');
+  const volSlider = document.getElementById('ctrlVolume');
+  if (volSlider) volSlider.value = isMuted ? 0 : Math.round(video.volume * 100);
+  setButtonIcon(document.getElementById('btnCtrlFull'), document.fullscreenElement ? 'minimize' : 'maximize');
+
+  const seekWrap = document.getElementById('ctrlSeekWrap');
+  if (seekWrap) {
+    const showSeek = !!currentPlayingLocal;
+    seekWrap.style.display = showSeek ? 'flex' : 'none';
+    if (showSeek && !_pctrlScrubbing) {
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const seekEl = document.getElementById('ctrlSeek');
+      if (seekEl) seekEl.value = dur > 0 ? Math.min(1000, Math.round((cur / dur) * 1000)) : 0;
+      const timeEl = document.getElementById('ctrlTime');
+      if (timeEl) timeEl.textContent = `${fmtMediaTime(cur)} / ${fmtMediaTime(dur)}`;
+    }
+  }
+}
+
+function initPlayerControls() {
+  if (_pctrlInited) return;
+  _pctrlInited = true;
+  const video = document.getElementById('videoPlayer');
+  const volSlider = document.getElementById('ctrlVolume');
+  const seekSlider = document.getElementById('ctrlSeek');
+  if (!video) return;
+
+  try {
+    const saved = parseFloat(localStorage.getItem('tklive_vol'));
+    if (Number.isFinite(saved) && saved >= 0 && saved <= 1) {
+      video.volume = saved;
+    }
+  } catch (_) {}
+
+  if (volSlider) {
+    volSlider.addEventListener('input', () => {
+      const v = Math.max(0, Math.min(1, Number(volSlider.value) / 100));
+      video.volume = v;
+      if (v > 0 && video.muted) video.muted = false;
+      try { localStorage.setItem('tklive_vol', String(v)); } catch (_) {}
+      syncPlayerControls();
+    });
+  }
+
+  if (seekSlider) {
+    seekSlider.addEventListener('input', () => {
+      _pctrlScrubbing = true;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const timeEl = document.getElementById('ctrlTime');
+      if (timeEl && dur > 0) {
+        const preview = (Number(seekSlider.value) / 1000) * dur;
+        timeEl.textContent = `${fmtMediaTime(preview)} / ${fmtMediaTime(dur)}`;
+      }
+    });
+    seekSlider.addEventListener('change', () => {
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (dur > 0) {
+        video.currentTime = (Number(seekSlider.value) / 1000) * dur;
+      }
+      _pctrlScrubbing = false;
+      syncPlayerControls();
+    });
+  }
+
+  ['play', 'pause', 'volumechange', 'timeupdate', 'loadedmetadata', 'durationchange'].forEach(ev => {
+    video.addEventListener(ev, syncPlayerControls);
+  });
+  document.addEventListener('fullscreenchange', syncPlayerControls);
+
+  video.addEventListener('dblclick', (e) => {
+    if (canvasWasDragged) {
+      canvasWasDragged = false;
+      return;
+    }
+    e.preventDefault();
+    togglePlayerFullscreen();
+  });
+
+  syncPlayerControls();
+}
+
 function initCanvasInteractions() {
   if (_canvasInited) return;
   _canvasInited = true;
@@ -3117,6 +3258,7 @@ function initCanvasInteractions() {
   let dragging = false;
   let startX = 0, startY = 0, origX = 0, origY = 0;
   video.addEventListener('mousedown', (e) => {
+    canvasWasDragged = false;
     if (e.button !== 0 || canvasState.zoom <= 1.01) return;
     dragging = true;
     startX = e.clientX;
@@ -3127,9 +3269,12 @@ function initCanvasInteractions() {
   });
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) canvasWasDragged = true;
     const maxPan = Math.max(stage.clientWidth, stage.clientHeight) * (canvasState.zoom - 1) * 0.6;
-    canvasState.panX = Math.max(-maxPan, Math.min(maxPan, origX + (e.clientX - startX)));
-    canvasState.panY = Math.max(-maxPan, Math.min(maxPan, origY + (e.clientY - startY)));
+    canvasState.panX = Math.max(-maxPan, Math.min(maxPan, origX + dx));
+    canvasState.panY = Math.max(-maxPan, Math.min(maxPan, origY + dy));
     applyCanvasTransform();
   });
   window.addEventListener('mouseup', () => {
