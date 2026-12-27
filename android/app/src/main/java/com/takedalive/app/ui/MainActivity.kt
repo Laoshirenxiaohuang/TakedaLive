@@ -931,6 +931,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     }
 
     private fun canAutoTranslate(): Boolean {
+        if (prefs.translateEngine != ChatTranslator.ENGINE_AI) return true
         if (prefs.translateApiKey.isNotBlank()) return true
         return ChatTranslator.isLocalEndpoint(prefs.translateApiUrl)
     }
@@ -943,7 +944,15 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         }
         binding.btnTranslateToJa.isEnabled = false
         lifecycleScope.launch {
-            val res = ChatTranslator.translate(prefs.translateApiUrl, prefs.translateModel, prefs.translateApiKey, raw, "ja")
+            val res = ChatTranslator.translate(
+                prefs.translateEngine,
+                prefs.translateApiFormat,
+                prefs.translateApiUrl,
+                prefs.translateModel,
+                prefs.translateApiKey,
+                raw,
+                "ja"
+            )
             binding.btnTranslateToJa.isEnabled = true
             res.onSuccess { ja ->
                 binding.etChatInput.setText(ja)
@@ -957,6 +966,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
                     rawErr.contains("TRANSLATE_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
                     rawErr.contains("TRANSLATE_ENDPOINT_NOT_FOUND") -> getString(R.string.chat_tr_not_found)
                     rawErr.contains("TRANSLATE_INVALID_URL") -> getString(R.string.chat_tr_bad_url)
+                    rawErr.contains("TRANSLATE_MT_FAILED") -> getString(R.string.chat_tr_mt_failed)
                     else -> getString(R.string.chat_tr_failed, rawErr)
                 }
                 Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
@@ -1164,11 +1174,13 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         if (cur is MsgTranslation.Loading) return
         chatAdapter.setTranslationState(msg.id, MsgTranslation.Loading)
         val lang = prefs.uiLang
+        val engine = prefs.translateEngine
+        val apiFormat = prefs.translateApiFormat
         val apiUrl = prefs.translateApiUrl
         val model = prefs.translateModel
         val key = prefs.translateApiKey
         lifecycleScope.launch {
-            val res = ChatTranslator.translate(apiUrl, model, key, msg.text, lang)
+            val res = ChatTranslator.translate(engine, apiFormat, apiUrl, model, key, msg.text, lang)
             res.onSuccess { tr ->
                 chatAdapter.setTranslationState(msg.id, MsgTranslation.Done(tr))
                 if (latestHostMsg?.id == msg.id) renderHostSticky()
@@ -1180,6 +1192,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
                     raw.contains("TRANSLATE_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
                     raw.contains("TRANSLATE_ENDPOINT_NOT_FOUND") -> getString(R.string.chat_tr_not_found)
                     raw.contains("TRANSLATE_INVALID_URL") -> getString(R.string.chat_tr_bad_url)
+                    raw.contains("TRANSLATE_MT_FAILED") -> getString(R.string.chat_tr_mt_failed)
                     else -> getString(R.string.chat_tr_failed, raw)
                 }
                 chatAdapter.setTranslationState(msg.id, MsgTranslation.Error(text))

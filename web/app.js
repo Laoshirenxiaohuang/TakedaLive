@@ -127,6 +127,8 @@ let chatAutoScroll = true;
 let hostOnlyFilter = false;
 let copySnapToClipboard = true;
 let autoTranslateHost = false;
+let translateEngine = 'google';
+let translateApiFormat = 'openai';
 let channelBookmarks = [];
 let chatSearchQuery = '';
 let unreadChatCount = 0;
@@ -191,6 +193,8 @@ function localizeError(raw) {
   if (s.includes('TRANSLATE_AUTH_FAILED') || s.includes('ZHIPU_AUTH_FAILED')) return t('chat.trErrAuth');
   if (s.includes('TRANSLATE_ENDPOINT_NOT_FOUND')) return t('chat.trErrNotFound');
   if (s.includes('TRANSLATE_INVALID_URL')) return t('chat.trErrBadUrl');
+  if (s.includes('TRANSLATE_MT_FAILED')) return t('chat.trErrMtFailed');
+  if (s.includes('TRANSLATE_MODELS_EMPTY')) return t('tr.modelsEmpty');
   const m = s.match(/FC2_SEND_REJECTED:(-?\d+)/);
   if (m) {
     if (m[1] === '98') return t('err.rateLimited');
@@ -669,10 +673,68 @@ function syncAutoTranslateHostFrom(el) {
 }
 
 function canAutoTranslate() {
+  if (translateEngine !== 'ai') return true;
   const url = (document.getElementById('translateApiUrlInput')?.value || '').trim().toLowerCase();
   const key = (document.getElementById('translateApiKeyInput')?.value || '').trim();
   if (key) return true;
   return url.includes('localhost') || url.includes('127.0.0.1') || url.includes('192.168.') || url.includes('10.');
+}
+
+function renderTranslateEngineUI() {
+  const isAi = translateEngine === 'ai';
+  const btnG = document.getElementById('btnTrEngineGoogle');
+  const btnA = document.getElementById('btnTrEngineAi');
+  const rowG = document.getElementById('translateGoogleRow');
+  const panelA = document.getElementById('translateAiPanel');
+  if (btnG) btnG.classList.toggle('active', !isAi);
+  if (btnA) btnA.classList.toggle('active', isAi);
+  if (rowG) rowG.style.display = isAi ? 'none' : 'flex';
+  if (panelA) panelA.style.display = isAi ? 'block' : 'none';
+
+  const fmtSel = document.getElementById('translateApiFormatSelect');
+  if (fmtSel) fmtSel.value = translateApiFormat;
+
+  const urlInput = document.getElementById('translateApiUrlInput');
+  const modelInput = document.getElementById('translateModelInput');
+  if (urlInput) {
+    if (translateApiFormat === 'anthropic') {
+      urlInput.placeholder = 'https://api.anthropic.com/v1/messages';
+    } else if (translateApiFormat === 'gemini') {
+      urlInput.placeholder = 'https://generativelanguage.googleapis.com/v1beta';
+    } else {
+      urlInput.placeholder = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
+    }
+  }
+  if (modelInput) {
+    if (translateApiFormat === 'anthropic') {
+      modelInput.placeholder = 'claude-3-5-haiku-latest';
+    } else if (translateApiFormat === 'gemini') {
+      modelInput.placeholder = 'gemini-2.0-flash';
+    } else {
+      modelInput.placeholder = 'glm-4.7-flash';
+    }
+  }
+}
+
+async function setTranslateEngine(engine) {
+  translateEngine = engine === 'ai' ? 'ai' : 'google';
+  renderTranslateEngineUI();
+  chatTranslateCache.clear();
+  chatTranslateOpen.clear();
+  try {
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ translate_engine: translateEngine })
+    });
+  } catch {}
+}
+
+function onTranslateFormatChange(fmt) {
+  translateApiFormat = (fmt === 'anthropic' || fmt === 'gemini') ? fmt : 'openai';
+  const sel = document.getElementById('translateModelSelect');
+  if (sel) sel.style.display = 'none';
+  renderTranslateEngineUI();
 }
 
 function toggleChatSearch() {
@@ -936,12 +998,17 @@ async function bootstrap() {
     if (chkAthD) chkAthD.checked = autoTranslateHost;
     channelBookmarks = Array.isArray(data.config.bookmarks) ? data.config.bookmarks : [];
     renderBookmarks();
+    translateEngine = data.config.translate_engine === 'ai' ? 'ai' : 'google';
+    translateApiFormat = (data.config.translate_api_format === 'anthropic' || data.config.translate_api_format === 'gemini')
+      ? data.config.translate_api_format
+      : 'openai';
     const urlInput = document.getElementById('translateApiUrlInput');
     if (urlInput && typeof data.config.translate_api_url === 'string') urlInput.value = data.config.translate_api_url;
     const modelInput = document.getElementById('translateModelInput');
     if (modelInput && typeof data.config.translate_model === 'string') modelInput.value = data.config.translate_model;
     const keyInput = document.getElementById('translateApiKeyInput');
     if (keyInput && typeof data.config.translate_api_key === 'string') keyInput.value = data.config.translate_api_key;
+    renderTranslateEngineUI();
     initCanvasInteractions();
     renderHostOnlyUI();
     if (data.app_version) {
@@ -2411,6 +2478,8 @@ async function saveTranslateSettings() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      translate_engine: translateEngine,
+      translate_api_format: translateApiFormat,
       translate_api_url: apiUrl,
       translate_model: model,
       translate_api_key: apiKey
@@ -2430,9 +2499,74 @@ async function saveTranslateSettings() {
   }
 }
 
+async function fetchTranslateModels() {
+  const btn = document.getElementById('btnFetchModels');
+  const out = document.getElementById('translateTestResult');
+  const apiUrl = (document.getElementById('translateApiUrlInput')?.value || '').trim();
+  const apiKey = (document.getElementById('translateApiKeyInput')?.value || '').trim();
+  const modelInput = document.getElementById('translateModelInput');
+  const modelSelect = document.getElementById('translateModelSelect');
+  const datalist = document.getElementById('translateModelDatalist');
+
+  if (btn) btn.disabled = true;
+  if (out) {
+    out.style.display = 'block';
+    out.textContent = t('tr.fetchingModels');
+  }
+  try {
+    const res = await fetch('/api/chat/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api_format: translateApiFormat,
+        api_url: apiUrl || undefined,
+        api_key: apiKey || undefined
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(data.models) && data.models.length > 0) {
+      if (datalist) {
+        datalist.innerHTML = '';
+        data.models.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m;
+          datalist.appendChild(opt);
+        });
+      }
+      if (modelSelect) {
+        modelSelect.innerHTML = '';
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = t('tr.selectModel');
+        modelSelect.appendChild(placeholder);
+        data.models.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m;
+          opt.textContent = m;
+          modelSelect.appendChild(opt);
+        });
+        modelSelect.style.display = 'block';
+        if (modelInput && (!modelInput.value.trim() || !data.models.includes(modelInput.value.trim()))) {
+          modelInput.value = data.models[0];
+        }
+        if (modelInput) modelSelect.value = modelInput.value.trim();
+      }
+      if (out) out.textContent = t('tr.modelsLoaded', { count: data.models.length });
+    } else {
+      if (out) out.textContent = localizeError(data.error) || t('tr.modelsEmpty');
+    }
+  } catch (e) {
+    if (out) out.textContent = t('chat.trErrFailed', { err: (e && e.message) || '' });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function testTranslateSettings() {
   const out = document.getElementById('translateTestResult');
-  const btn = document.getElementById('btnTestTranslate');
+  const btn = translateEngine === 'ai'
+    ? document.getElementById('btnTestTranslate')
+    : document.getElementById('btnTestTranslateGoogle');
   const apiUrl = (document.getElementById('translateApiUrlInput')?.value || '').trim();
   const model = (document.getElementById('translateModelInput')?.value || '').trim();
   const apiKey = (document.getElementById('translateApiKeyInput')?.value || '').trim();
@@ -2442,16 +2576,21 @@ async function testTranslateSettings() {
     out.textContent = t('chat.translating');
   }
   try {
+    const payload = {
+      text: 'こんにちは、今日はラクガキ作業です。',
+      target_lang: currentLang,
+      engine: translateEngine
+    };
+    if (translateEngine === 'ai') {
+      payload.api_format = translateApiFormat;
+      if (apiUrl) payload.api_url = apiUrl;
+      if (model) payload.model = model;
+      if (apiKey) payload.api_key = apiKey;
+    }
     const res = await fetch('/api/chat/translate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: 'こんにちは、今日はラクガキ作業です。',
-        target_lang: currentLang,
-        api_url: apiUrl || undefined,
-        model: model || undefined,
-        api_key: apiKey || undefined
-      })
+      body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.translated) {

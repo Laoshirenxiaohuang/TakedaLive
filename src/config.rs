@@ -84,6 +84,8 @@ pub struct AppConfig {
     pub copy_snapshot_to_clipboard: bool,
     pub auto_translate_host: bool,
     pub bookmarks: Vec<ChannelBookmark>,
+    pub translate_engine: String,
+    pub translate_api_format: String,
     pub translate_api_url: String,
     pub translate_model: String,
     pub translate_api_key: String,
@@ -108,6 +110,8 @@ struct PersistedConfig {
     copy_snapshot_to_clipboard: bool,
     auto_translate_host: bool,
     bookmarks: Vec<ChannelBookmark>,
+    translate_engine: Option<String>,
+    translate_api_format: String,
     translate_api_url: String,
     translate_model: String,
     #[serde(alias = "zhipu_api_key")]
@@ -133,6 +137,8 @@ impl Default for PersistedConfig {
             copy_snapshot_to_clipboard: true,
             auto_translate_host: false,
             bookmarks: Vec::new(),
+            translate_engine: None,
+            translate_api_format: crate::translator::FORMAT_OPENAI.to_string(),
             translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
             translate_model: crate::translator::DEFAULT_TRANSLATE_MODEL.to_string(),
             translate_api_key: String::new(),
@@ -168,6 +174,8 @@ impl Default for AppConfig {
             copy_snapshot_to_clipboard: true,
             auto_translate_host: false,
             bookmarks: Vec::new(),
+            translate_engine: crate::translator::ENGINE_GOOGLE.to_string(),
+            translate_api_format: crate::translator::FORMAT_OPENAI.to_string(),
             translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
             translate_model: crate::translator::DEFAULT_TRANSLATE_MODEL.to_string(),
             translate_api_key: String::new(),
@@ -240,6 +248,19 @@ impl AppConfig {
                             p.translate_model.trim().to_string()
                         };
                         cfg.translate_api_key = p.translate_api_key.trim().to_string();
+                        cfg.translate_api_format =
+                            crate::translator::normalize_api_format(&p.translate_api_format)
+                                .to_string();
+                        cfg.translate_engine = match p.translate_engine {
+                            Some(v) => crate::translator::normalize_engine(&v).to_string(),
+                            None => {
+                                if !cfg.translate_api_key.is_empty() {
+                                    crate::translator::ENGINE_AI.to_string()
+                                } else {
+                                    crate::translator::ENGINE_GOOGLE.to_string()
+                                }
+                            }
+                        };
                         cfg.ui_lang = if p.ui_lang.eq_ignore_ascii_case("en") {
                             "en".to_string()
                         } else {
@@ -277,6 +298,13 @@ impl AppConfig {
             copy_snapshot_to_clipboard: self.copy_snapshot_to_clipboard,
             auto_translate_host: self.auto_translate_host,
             bookmarks: self.bookmarks.clone(),
+            translate_engine: Some(
+                crate::translator::normalize_engine(&self.translate_engine).to_string(),
+            ),
+            translate_api_format: crate::translator::normalize_api_format(
+                &self.translate_api_format,
+            )
+            .to_string(),
             translate_api_url: if self.translate_api_url.trim().is_empty() {
                 crate::translator::DEFAULT_TRANSLATE_URL.to_string()
             } else {
@@ -345,6 +373,8 @@ mod tests {
             picarto_channel: "TakedaHiromitu01".into(),
             fc2_room_id: "63167738".into(),
         }];
+        cfg.translate_engine = "ai".into();
+        cfg.translate_api_format = "anthropic".into();
         cfg.translate_api_url = "https://api.deepseek.com/v1/chat/completions".into();
         cfg.translate_model = "deepseek-chat".into();
         cfg.translate_api_key = "test_key_placeholder.secret".into();
@@ -371,6 +401,8 @@ mod tests {
         assert_eq!(loaded.bookmarks.len(), 1);
         assert_eq!(loaded.bookmarks[0].picarto_channel, "TakedaHiromitu01");
         assert_eq!(loaded.bookmarks[0].fc2_room_id, "63167738");
+        assert_eq!(loaded.translate_engine, "ai");
+        assert_eq!(loaded.translate_api_format, "anthropic");
         assert_eq!(loaded.translate_api_url, "https://api.deepseek.com/v1/chat/completions");
         assert_eq!(loaded.translate_model, "deepseek-chat");
         assert_eq!(loaded.translate_api_key, "test_key_placeholder.secret");
@@ -396,6 +428,8 @@ mod tests {
         assert!(loaded.weak_network_mode);
         assert!(loaded.auto_check_update);
         assert!(loaded.copy_snapshot_to_clipboard);
+        assert_eq!(loaded.translate_engine, "google");
+        assert_eq!(loaded.translate_api_format, "openai");
         assert_eq!(loaded.translate_api_url, crate::translator::DEFAULT_TRANSLATE_URL);
         assert_eq!(loaded.translate_model, crate::translator::DEFAULT_TRANSLATE_MODEL);
         assert!(loaded.translate_api_key.is_empty());
@@ -412,6 +446,8 @@ mod tests {
         .unwrap();
         let loaded = AppConfig::load_from_dir(&dir);
         assert_eq!(loaded.translate_api_key, "legacy_placeholder_key");
+        assert_eq!(loaded.translate_engine, "ai");
+        assert_eq!(loaded.translate_api_format, "openai");
         assert_eq!(loaded.translate_api_url, crate::translator::DEFAULT_TRANSLATE_URL);
         assert_eq!(loaded.translate_model, crate::translator::DEFAULT_TRANSLATE_MODEL);
         let _ = std::fs::remove_dir_all(&dir);

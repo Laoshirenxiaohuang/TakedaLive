@@ -74,18 +74,36 @@ class AppPrefs(context: Context) {
             prefs.edit().putInt(KEY_MONITOR_INTERVAL_SEC, norm).apply()
         }
 
+    var translateEngine: String
+        get() {
+            val saved = prefs.getString(KEY_TRANSLATE_ENGINE, null)
+            if (saved != null) return ChatTranslator.normalizeEngine(saved)
+            return if (translateApiKey.isNotBlank()) ChatTranslator.ENGINE_AI else ChatTranslator.ENGINE_GOOGLE
+        }
+        set(value) = prefs.edit()
+            .putString(KEY_TRANSLATE_ENGINE, ChatTranslator.normalizeEngine(value))
+            .apply()
+
+    var translateApiFormat: String
+        get() = ChatTranslator.normalizeApiFormat(
+            prefs.getString(KEY_TRANSLATE_API_FORMAT, ChatTranslator.FORMAT_OPENAI).orEmpty()
+        )
+        set(value) = prefs.edit()
+            .putString(KEY_TRANSLATE_API_FORMAT, ChatTranslator.normalizeApiFormat(value))
+            .apply()
+
     var translateApiUrl: String
         get() = prefs.getString(KEY_TRANSLATE_API_URL, ChatTranslator.DEFAULT_ENDPOINT)
-            .orEmpty().trim().ifBlank { ChatTranslator.DEFAULT_ENDPOINT }
+            .orEmpty().trim().ifBlank { ChatTranslator.defaultUrlForFormat(translateApiFormat) }
         set(value) = prefs.edit()
-            .putString(KEY_TRANSLATE_API_URL, value.trim().ifBlank { ChatTranslator.DEFAULT_ENDPOINT })
+            .putString(KEY_TRANSLATE_API_URL, value.trim().ifBlank { ChatTranslator.defaultUrlForFormat(translateApiFormat) })
             .apply()
 
     var translateModel: String
         get() = prefs.getString(KEY_TRANSLATE_MODEL, ChatTranslator.DEFAULT_MODEL)
-            .orEmpty().trim().ifBlank { ChatTranslator.DEFAULT_MODEL }
+            .orEmpty().trim().ifBlank { ChatTranslator.defaultModelForFormat(translateApiFormat) }
         set(value) = prefs.edit()
-            .putString(KEY_TRANSLATE_MODEL, value.trim().ifBlank { ChatTranslator.DEFAULT_MODEL })
+            .putString(KEY_TRANSLATE_MODEL, value.trim().ifBlank { ChatTranslator.defaultModelForFormat(translateApiFormat) })
             .apply()
 
     var translateApiKey: String
@@ -172,6 +190,8 @@ class AppPrefs(context: Context) {
         private const val KEY_LANDSCAPE_DANMAKU = "landscape_danmaku"
         private const val KEY_BACKGROUND_AUDIO = "background_audio"
         private const val KEY_MONITOR_INTERVAL_SEC = "monitor_interval_sec"
+        private const val KEY_TRANSLATE_ENGINE = "translate_engine"
+        private const val KEY_TRANSLATE_API_FORMAT = "translate_api_format"
         private const val KEY_TRANSLATE_API_URL = "translate_api_url"
         private const val KEY_TRANSLATE_MODEL = "translate_model"
         private const val KEY_TRANSLATE_API_KEY = "translate_api_key"

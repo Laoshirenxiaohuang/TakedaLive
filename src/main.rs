@@ -94,8 +94,17 @@ struct AppState {
 struct TranslateChatReq {
     text: String,
     target_lang: Option<String>,
+    engine: Option<String>,
+    api_format: Option<String>,
     api_url: Option<String>,
     model: Option<String>,
+    api_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ListModelsReq {
+    api_format: Option<String>,
+    api_url: Option<String>,
     api_key: Option<String>,
 }
 
@@ -169,6 +178,8 @@ struct UpdateSettingsReq {
     copy_snapshot_to_clipboard: Option<bool>,
     auto_translate_host: Option<bool>,
     bookmarks: Option<Vec<config::ChannelBookmark>>,
+    translate_engine: Option<String>,
+    translate_api_format: Option<String>,
     translate_api_url: Option<String>,
     translate_model: Option<String>,
     translate_api_key: Option<String>,
@@ -448,6 +459,7 @@ async fn run_backend(
         .route("/api/chat/state", get(api_chat_state))
         .route("/api/chat/send", post(api_chat_send))
         .route("/api/chat/translate", post(api_chat_translate))
+        .route("/api/chat/models", post(api_chat_models))
         .route("/api/chat/room", post(api_chat_switch))
         .route("/api/chat/reconnect", post(api_chat_reconnect))
         .route("/api/chat/export", post(api_export_chat_log))
@@ -1261,6 +1273,12 @@ async fn api_update_settings(
             .take(20)
             .collect();
     }
+    if let Some(eng) = req.translate_engine {
+        cfg.translate_engine = translator::normalize_engine(&eng).to_string();
+    }
+    if let Some(fmt) = req.translate_api_format {
+        cfg.translate_api_format = translator::normalize_api_format(&fmt).to_string();
+    }
     if let Some(url) = req.translate_api_url {
         cfg.translate_api_url = if url.trim().is_empty() {
             translator::DEFAULT_TRANSLATE_URL.to_string()
@@ -1968,15 +1986,27 @@ async fn api_chat_translate(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TranslateChatReq>,
 ) -> Response {
-    let (cfg_url, cfg_model, cfg_key, cfg_lang) = {
+    let (cfg_engine, cfg_format, cfg_url, cfg_model, cfg_key, cfg_lang) = {
         let cfg = state.config.read().await;
         (
+            cfg.translate_engine.clone(),
+            cfg.translate_api_format.clone(),
             cfg.translate_api_url.clone(),
             cfg.translate_model.clone(),
             cfg.translate_api_key.clone(),
             cfg.ui_lang.clone(),
         )
     };
+    let engine = req
+        .engine
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_engine);
+    let api_format = req
+        .api_format
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_format);
     let api_url = req
         .api_url
         .map(|s| s.trim().to_string())
@@ -1999,13 +2029,14 @@ async fn api_chat_translate(
         .unwrap_or(cfg_lang);
     match state
         .translator
-        .translate(&api_url, &model, &api_key, &req.text, &target_lang)
+        .translate(&engine, &api_format, &api_url, &model, &api_key, &req.text, &target_lang)
         .await
     {
         Ok((translated, cached, used_model)) => Json(serde_json::json!({
             "ok": true,
             "translated": translated,
             "cached": cached,
+            "engine": translator::normalize_engine(&engine),
             "model": used_model,
             "target_lang": target_lang
         }))
@@ -2019,6 +2050,65 @@ async fn api_chat_translate(
             } else if code == "TRANSLATE_AUTH_FAILED" {
                 StatusCode::UNAUTHORIZED
             } else if code == "TRANSLATE_ENDPOINT_NOT_FOUND" {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            err_resp(status, code)
+        }
+    }
+}
+
+async fn api_chat_models(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ListModelsReq>,
+) -> Response {
+    let (cfg_format, cfg_url, cfg_key) = {
+        let cfg = state.config.read().await;
+        (
+            cfg.translate_api_format.clone(),
+            cfg.translate_api_url.clone(),
+            cfg.translate_api_key.clone(),
+        )
+    };
+    let api_format = req
+        .api_format
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_format);
+    let api_url = req
+        .api_url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_url);
+    let api_key = req
+        .api_key
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg_key);
+
+    match state
+        .translator
+        .list_models(&api_format, &api_url, &api_key)
+        .await
+    {
+        Ok((models, endpoint)) => Json(serde_json::json!({
+            "ok": true,
+            "models": models,
+            "count": models.len(),
+            "endpoint": endpoint,
+            "api_format": translator::normalize_api_format(&api_format)
+        }))
+        .into_response(),
+        Err(e) => {
+            let code = e.to_string();
+            let status = if code == "TRANSLATE_API_KEY_EMPTY" || code == "TRANSLATE_INVALID_URL" {
+                StatusCode::BAD_REQUEST
+            } else if code == "TRANSLATE_RATE_LIMIT" {
+                StatusCode::TOO_MANY_REQUESTS
+            } else if code == "TRANSLATE_AUTH_FAILED" {
+                StatusCode::UNAUTHORIZED
+            } else if code == "TRANSLATE_ENDPOINT_NOT_FOUND" || code == "TRANSLATE_MODELS_EMPTY" {
                 StatusCode::NOT_FOUND
             } else {
                 StatusCode::BAD_GATEWAY

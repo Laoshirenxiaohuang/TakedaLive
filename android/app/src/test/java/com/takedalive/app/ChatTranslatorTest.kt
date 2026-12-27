@@ -75,4 +75,63 @@ class ChatTranslatorTest {
         assertEquals("test", ChatTranslator.getCached("https://a/v1/chat/completions", "m1", "en", "テスト"))
         assertEquals("テスト", ChatTranslator.getCached("https://a/v1/chat/completions", "m1", "ja", "测试"))
     }
+
+    @Test
+    fun multiProtocolUrlsAndModelsDiscovery() {
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            ChatTranslator.normalizeModelsUrl("openai", "https://api.openai.com/v1/chat/completions").getOrThrow()
+        )
+        assertEquals(
+            "https://api.deepseek.com/v1/models",
+            ChatTranslator.normalizeModelsUrl("openai", "https://api.deepseek.com").getOrThrow()
+        )
+        assertEquals(
+            "https://api.anthropic.com/v1/messages",
+            ChatTranslator.normalizeChatUrl("anthropic", "https://api.anthropic.com", "claude-3-5-haiku-latest").getOrThrow()
+        )
+        assertEquals(
+            "https://api.anthropic.com/v1/models",
+            ChatTranslator.normalizeModelsUrl("anthropic", "https://api.anthropic.com/v1/messages").getOrThrow()
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+            ChatTranslator.normalizeChatUrl("gemini", "https://generativelanguage.googleapis.com/v1beta", "models/gemini-2.0-flash").getOrThrow()
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+            ChatTranslator.normalizeModelsUrl("gemini", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent").getOrThrow()
+        )
+
+        val oaModels = """{"data":[{"id":"gpt-4o-mini"},{"id":"text-embedding-3-small"},{"id":"whisper-1"},{"id":"deepseek-chat"}]}"""
+        assertEquals(listOf("deepseek-chat", "gpt-4o-mini"), ChatTranslator.parseModelsResponse("openai", oaModels).getOrThrow())
+
+        val gemModels = """{"models":[{"name":"models/gemini-2.0-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}"""
+        assertEquals(listOf("gemini-2.0-flash"), ChatTranslator.parseModelsResponse("gemini", gemModels).getOrThrow())
+
+        assertEquals(listOf("custom-embed-v1"), ChatTranslator.filterChatModels(listOf("custom-embed-v1")))
+    }
+
+    @Test
+    fun parseGoogleMyMemoryAnthropicAndGeminiResponses() {
+        val gtx = """[[["你好，","こんにちは、",null,null,10],["画画。","お絵描き。",null,null,10]],null,"ja"]"""
+        assertEquals("你好，画画。", ChatTranslator.parseGoogleGtxResponse(gtx).getOrThrow())
+        assertEquals("Hello!", ChatTranslator.parseGoogleClients5Response("""["Hello!"]""").getOrThrow())
+        assertEquals("Hello!", ChatTranslator.parseGoogleClients5Response("""[["Hello!","ja"]]""").getOrThrow())
+        assertEquals(
+            "Good evening",
+            ChatTranslator.parseMyMemoryResponse("""{"responseStatus":200,"responseData":{"translatedText":"Good evening"}}""").getOrThrow()
+        )
+        assertTrue(
+            ChatTranslator.parseMyMemoryResponse("""{"responseStatus":200,"responseData":{"translatedText":"MYMEMORY WARNING"}}""").isFailure
+        )
+        assertEquals("ja", ChatTranslator.detectSourceLang("こんにちは", "zh"))
+        assertEquals("zh-CN", ChatTranslator.detectSourceLang("晚上好", "ja"))
+        assertEquals("en", ChatTranslator.detectSourceLang("nice sketch", "zh"))
+
+        val anth = """{"content":[{"type":"text","text":"「辛苦了！」"}]}"""
+        assertEquals("辛苦了！", ChatTranslator.parseAnthropicResponse(anth).getOrThrow())
+        val gem = """{"candidates":[{"content":{"parts":[{"text":"Doodling "},{"text":"now."}]}}]}"""
+        assertEquals("Doodling now.", ChatTranslator.parseGeminiResponse(gem).getOrThrow())
+    }
 }

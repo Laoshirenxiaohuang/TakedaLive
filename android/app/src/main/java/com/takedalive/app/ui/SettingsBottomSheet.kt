@@ -237,51 +237,175 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
         btnPoll30.setOnClickListener { applyPollSeg(30); host.onMonitorIntervalChanged(30) }
         btnPoll60.setOnClickListener { applyPollSeg(60); host.onMonitorIntervalChanged(60) }
 
+        val btnTrEngineGoogle = view.findViewById<TextView>(R.id.btnTrEngineGoogle)
+        val btnTrEngineAi = view.findViewById<TextView>(R.id.btnTrEngineAi)
+        val tvTrGoogleNote = view.findViewById<TextView>(R.id.tvTrGoogleNote)
+        val llTrAiPanel = view.findViewById<LinearLayout>(R.id.llTrAiPanel)
+        val btnTrFmtOpenai = view.findViewById<TextView>(R.id.btnTrFmtOpenai)
+        val btnTrFmtAnthropic = view.findViewById<TextView>(R.id.btnTrFmtAnthropic)
+        val btnTrFmtGemini = view.findViewById<TextView>(R.id.btnTrFmtGemini)
         val etApiUrl = view.findViewById<EditText>(R.id.etTranslateApiUrl)
         val etModel = view.findViewById<EditText>(R.id.etTranslateModel)
+        val btnFetchModels = view.findViewById<MaterialButton>(R.id.btnFetchModels)
         val etApiKey = view.findViewById<EditText>(R.id.etTranslateKey)
         val tvTestOut = view.findViewById<TextView>(R.id.tvTranslateTestOut)
         val swAutoTrHost = view.findViewById<MaterialSwitch>(R.id.swAutoTranslateHost)
         swAutoTrHost.isChecked = prefs.autoTranslateHost
         swAutoTrHost.setOnCheckedChangeListener { _, checked -> host.onAutoTranslateHostChanged(checked) }
+
+        var selectedEngine = prefs.translateEngine
+        var selectedFormat = prefs.translateApiFormat
+
+        fun localizeTrError(raw: String): String = when {
+            raw.contains("TRANSLATE_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
+            raw.contains("TRANSLATE_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
+            raw.contains("TRANSLATE_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
+            raw.contains("TRANSLATE_ENDPOINT_NOT_FOUND") -> getString(R.string.chat_tr_not_found)
+            raw.contains("TRANSLATE_INVALID_URL") -> getString(R.string.chat_tr_bad_url)
+            raw.contains("TRANSLATE_MT_FAILED") -> getString(R.string.chat_tr_mt_failed)
+            raw.contains("TRANSLATE_MODELS_EMPTY") -> getString(R.string.settings_tr_models_empty)
+            else -> getString(R.string.chat_tr_failed, raw)
+        }
+
+        fun applyTrEngineUi() {
+            val ctx = context ?: return
+            val isAi = selectedEngine == ChatTranslator.ENGINE_AI
+            if (isAi) {
+                btnTrEngineAi.setBackgroundResource(R.drawable.bg_seg_active)
+                btnTrEngineAi.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                btnTrEngineGoogle.background = null
+                btnTrEngineGoogle.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+            } else {
+                btnTrEngineGoogle.setBackgroundResource(R.drawable.bg_seg_active)
+                btnTrEngineGoogle.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                btnTrEngineAi.background = null
+                btnTrEngineAi.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+            }
+            tvTrGoogleNote.visibility = if (isAi) View.GONE else View.VISIBLE
+            llTrAiPanel.visibility = if (isAi) View.VISIBLE else View.GONE
+        }
+
+        fun applyTrFormatUi() {
+            val ctx = context ?: return
+            listOf(
+                ChatTranslator.FORMAT_OPENAI to btnTrFmtOpenai,
+                ChatTranslator.FORMAT_ANTHROPIC to btnTrFmtAnthropic,
+                ChatTranslator.FORMAT_GEMINI to btnTrFmtGemini
+            ).forEach { (fmt, tv) ->
+                if (fmt == selectedFormat) {
+                    tv.setBackgroundResource(R.drawable.bg_seg_active)
+                    tv.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                } else {
+                    tv.background = null
+                    tv.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                }
+            }
+            etApiUrl.hint = ChatTranslator.defaultUrlForFormat(selectedFormat)
+            etModel.hint = ChatTranslator.defaultModelForFormat(selectedFormat)
+        }
+
         etApiUrl.setText(prefs.translateApiUrl)
         etModel.setText(prefs.translateModel)
         etApiKey.setText(prefs.translateApiKey)
+        applyTrEngineUi()
+        applyTrFormatUi()
+
+        btnTrEngineGoogle.setOnClickListener {
+            selectedEngine = ChatTranslator.ENGINE_GOOGLE
+            prefs.translateEngine = selectedEngine
+            ChatTranslator.clearCache()
+            applyTrEngineUi()
+        }
+        btnTrEngineAi.setOnClickListener {
+            selectedEngine = ChatTranslator.ENGINE_AI
+            prefs.translateEngine = selectedEngine
+            ChatTranslator.clearCache()
+            applyTrEngineUi()
+        }
+        btnTrFmtOpenai.setOnClickListener {
+            selectedFormat = ChatTranslator.FORMAT_OPENAI
+            applyTrFormatUi()
+        }
+        btnTrFmtAnthropic.setOnClickListener {
+            selectedFormat = ChatTranslator.FORMAT_ANTHROPIC
+            applyTrFormatUi()
+        }
+        btnTrFmtGemini.setOnClickListener {
+            selectedFormat = ChatTranslator.FORMAT_GEMINI
+            applyTrFormatUi()
+        }
+
+        btnFetchModels.setOnClickListener {
+            val apiUrl = etApiUrl.text.toString().trim()
+            val key = etApiKey.text.toString().trim().ifBlank { prefs.translateApiKey }
+            btnFetchModels.isEnabled = false
+            tvTestOut.visibility = View.VISIBLE
+            tvTestOut.text = getString(R.string.settings_tr_fetching_models)
+            viewLifecycleOwner.lifecycleScope.launch {
+                val res = ChatTranslator.listModels(selectedFormat, apiUrl, key)
+                if (!isAdded) return@launch
+                btnFetchModels.isEnabled = true
+                res.onSuccess { models ->
+                    tvTestOut.text = getString(R.string.settings_tr_models_loaded, models.size)
+                    val ctx = context ?: return@onSuccess
+                    androidx.appcompat.app.AlertDialog.Builder(ctx)
+                        .setTitle(getString(R.string.settings_tr_models_title, models.size))
+                        .setItems(models.toTypedArray()) { _, which ->
+                            val picked = models[which]
+                            etModel.setText(picked)
+                        }
+                        .setNegativeButton(R.string.action_close, null)
+                        .show()
+                }.onFailure { err ->
+                    tvTestOut.text = localizeTrError(err.message.orEmpty())
+                }
+            }
+        }
+
         view.findViewById<MaterialButton>(R.id.btnSaveTranslate).setOnClickListener {
             val rawUrl = etApiUrl.text.toString().trim()
-            val normUrl = ChatTranslator.normalizeApiUrl(rawUrl).getOrElse {
+            val rawModel = etModel.text.toString().trim().ifBlank { ChatTranslator.defaultModelForFormat(selectedFormat) }
+            val normUrl = if (selectedFormat == ChatTranslator.FORMAT_GEMINI) {
+                ChatTranslator.normalizeModelsUrl(selectedFormat, rawUrl).map { it.substringBefore("/models") }
+            } else {
+                ChatTranslator.normalizeChatUrl(selectedFormat, rawUrl, rawModel)
+            }.getOrElse {
                 Toast.makeText(requireContext(), R.string.chat_tr_bad_url, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            prefs.translateEngine = ChatTranslator.ENGINE_AI
+            selectedEngine = ChatTranslator.ENGINE_AI
+            prefs.translateApiFormat = selectedFormat
             prefs.translateApiUrl = normUrl
-            prefs.translateModel = etModel.text.toString().trim().ifBlank { ChatTranslator.DEFAULT_MODEL }
+            prefs.translateModel = rawModel
             prefs.translateApiKey = etApiKey.text.toString().trim()
             etApiUrl.setText(prefs.translateApiUrl)
             etModel.setText(prefs.translateModel)
+            applyTrEngineUi()
             ChatTranslator.clearCache()
             Toast.makeText(requireContext(), R.string.toast_tr_key_saved, Toast.LENGTH_SHORT).show()
         }
         view.findViewById<MaterialButton>(R.id.btnTestTranslate).setOnClickListener {
             val apiUrl = etApiUrl.text.toString().trim().ifBlank { prefs.translateApiUrl }
-            val model = etModel.text.toString().trim().ifBlank { prefs.translateModel }
+            val model = etModel.text.toString().trim().ifBlank { ChatTranslator.defaultModelForFormat(selectedFormat) }
             val key = etApiKey.text.toString().trim().ifBlank { prefs.translateApiKey }
             tvTestOut.visibility = View.VISIBLE
             tvTestOut.text = getString(R.string.chat_translating)
             viewLifecycleOwner.lifecycleScope.launch {
-                val res = ChatTranslator.translate(apiUrl, model, key, "こんにちは、今日はラクガキ作業です。", prefs.uiLang)
+                val res = ChatTranslator.translate(
+                    selectedEngine,
+                    selectedFormat,
+                    apiUrl,
+                    model,
+                    key,
+                    "こんにちは、今日はラクガキ作業です。",
+                    prefs.uiLang
+                )
                 if (!isAdded) return@launch
                 res.onSuccess { tr ->
                     tvTestOut.text = tr
                 }.onFailure { err ->
-                    val raw = err.message.orEmpty()
-                    tvTestOut.text = when {
-                        raw.contains("TRANSLATE_API_KEY_EMPTY") -> getString(R.string.chat_tr_no_key)
-                        raw.contains("TRANSLATE_RATE_LIMIT") -> getString(R.string.chat_tr_rate_limit)
-                        raw.contains("TRANSLATE_AUTH_FAILED") -> getString(R.string.chat_tr_auth)
-                        raw.contains("TRANSLATE_ENDPOINT_NOT_FOUND") -> getString(R.string.chat_tr_not_found)
-                        raw.contains("TRANSLATE_INVALID_URL") -> getString(R.string.chat_tr_bad_url)
-                        else -> getString(R.string.chat_tr_failed, raw)
-                    }
+                    tvTestOut.text = localizeTrError(err.message.orEmpty())
                 }
             }
         }
