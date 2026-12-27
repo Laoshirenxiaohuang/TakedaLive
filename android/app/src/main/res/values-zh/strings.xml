@@ -156,6 +156,14 @@
     <string name="settings_bg_audio">切到后台继续听音</string>
     <string name="settings_bg_audio_desc">关闭后离开应用将自动暂停拉流以省流量</string>
     <string name="settings_poll_interval">未开播检测间隔</string>
+    <string name="settings_edge_title">直播边缘节点</string>
+    <string name="settings_edge_auto">自动择优</string>
+    <string name="settings_edge_select">选择</string>
+    <string name="settings_edge_probe">测速</string>
+    <string name="settings_edge_probing">正在测速 5 个节点…</string>
+    <string name="settings_edge_probe_title">节点延迟（点击切换）</string>
+    <string name="settings_edge_unreachable">不可达</string>
+    <string name="toast_edge_switched">已切换节点：%1$s</string>
     <string name="settings_tr_title">聊天翻译</string>
     <string name="settings_tr_desc">默认免费谷歌机翻，可切换自定义 AI 并读取模型</string>
     <string name="settings_tr_engine_google">谷歌机翻</string>

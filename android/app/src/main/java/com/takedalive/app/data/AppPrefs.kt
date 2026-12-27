@@ -20,6 +20,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getString(KEY_PICARTO_CHANNEL, DEFAULT_CHANNEL).orEmpty().ifBlank { DEFAULT_CHANNEL }
         set(value) = prefs.edit().putString(KEY_PICARTO_CHANNEL, value.trim().ifBlank { DEFAULT_CHANNEL }).apply()
 
+    var preferredEdge: String
+        get() = com.takedalive.app.net.PicartoApi.normalizeEdge(
+            prefs.getString(KEY_PREFERRED_EDGE, com.takedalive.app.net.PicartoApi.EDGE_AUTO).orEmpty()
+        )
+        set(value) = prefs.edit()
+            .putString(KEY_PREFERRED_EDGE, com.takedalive.app.net.PicartoApi.normalizeEdge(value))
+            .apply()
+
     var fc2Domain: String
         get() = prefs.getString(KEY_FC2_DOMAIN, DEFAULT_DOMAIN).orEmpty().ifBlank { DEFAULT_DOMAIN }
         set(value) = prefs.edit().putString(KEY_FC2_DOMAIN, value.trim().trimEnd('/').ifBlank { DEFAULT_DOMAIN }).apply()
@@ -178,6 +186,7 @@ class AppPrefs(context: Context) {
     companion object {
         private const val PREFS_NAME = "takedalive_prefs"
         private const val KEY_PICARTO_CHANNEL = "picarto_channel"
+        private const val KEY_PREFERRED_EDGE = "preferred_edge"
         private const val KEY_FC2_DOMAIN = "fc2_domain"
         private const val KEY_FC2_ROOM_ID = "fc2_room_id"
         private const val KEY_PLAYBACK_MODE = "playback_mode"

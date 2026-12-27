@@ -1,5 +1,6 @@
 package com.takedalive.app.net
 
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -19,7 +20,10 @@ object HttpClients {
 
     val media: OkHttpClient by lazy {
         shared.newBuilder()
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .connectionPool(ConnectionPool(6, 60, TimeUnit.SECONDS))
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("User-Agent", DESKTOP_UA)
@@ -27,6 +31,13 @@ object HttpClients {
                     .build()
                 chain.proceed(req)
             }
+            .build()
+    }
+
+    val probe: OkHttpClient by lazy {
+        shared.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
             .build()
     }
 

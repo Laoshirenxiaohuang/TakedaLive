@@ -120,6 +120,29 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private var updateBannerDismissed = false
     private var noticeExpanded = false
     private var playerRetryCount = 0
+    private var bufferingStallCount = 0
+    private val bufferingWatchdogRunnable = Runnable {
+        val exo = player ?: return@Runnable
+        val p = currentPicarto ?: return@Runnable
+        if (!(p.online || p.streaming) || !exo.playWhenReady) return@Runnable
+        if (exo.playbackState != Player.STATE_BUFFERING) return@Runnable
+        bufferingStallCount += 1
+        if (bufferingStallCount == 1) {
+            if (exo.isCurrentMediaItemLive) exo.seekToDefaultPosition()
+            exo.prepare()
+            exo.playWhenReady = true
+        } else if (bufferingStallCount >= 3 && prefs.playbackMode == "hls" && !p.mp4Url.isNullOrBlank()) {
+            bufferingStallCount = 0
+            prefs.playbackMode = "mp4"
+            renderModeSegmented()
+            Toast.makeText(this@MainActivity, R.string.toast_fallback_mp4, Toast.LENGTH_SHORT).show()
+            currentStreamUrl = null
+            playCurrentStream(p)
+        } else {
+            currentStreamUrl = null
+            playCurrentStream(p)
+        }
+    }
     private var chatHistorySeeded = false
     private var hostOnlyFilter = false
     private var allChatMessages: List<ChatMessage> = emptyList()
@@ -273,18 +296,20 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private fun setupPlayer() {
         player?.release()
         val weakNet = prefs.weakNetworkMode
+        // Tuned for Picarto MistServer's 14s live HLS window (7 segments x 2.0s)
         val loadControl = if (weakNet) {
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15_000, 60_000, 3_500, 6_000)
+                .setBufferDurationsMs(7_000, 20_000, 1_800, 3_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         } else {
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(5_000, 20_000, 1_500, 2_500)
+                .setBufferDurationsMs(4_000, 14_000, 1_200, 2_000)
                 .build()
         }
         val liveSpeed = DefaultLivePlaybackSpeedControl.Builder()
-            .setFallbackMaxPlaybackSpeed(if (weakNet) 1.12f else 1.25f)
+            .setFallbackMinPlaybackSpeed(0.96f)
+            .setFallbackMaxPlaybackSpeed(1.08f)
             .build()
         val dataSourceFactory = OkHttpDataSource.Factory(HttpClients.media)
         val exo = ExoPlayer.Builder(this)
@@ -306,8 +331,17 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    playerRetryCount = 0
+                mainHandler.removeCallbacks(bufferingWatchdogRunnable)
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        playerRetryCount = 0
+                        bufferingStallCount = 0
+                    }
+                    Player.STATE_BUFFERING -> {
+                        if (exo.playWhenReady) {
+                            mainHandler.postDelayed(bufferingWatchdogRunnable, 10_000L)
+                        }
+                    }
                 }
             }
 
@@ -709,10 +743,19 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     // SettingsHost callbacks (survive recreate/rotation safely)
     override fun onChannelChanged(channel: String) {
         prefs.picartoChannel = channel
+        PicartoApi.clearEdgeCache()
         currentStreamUrl = null
         stopPlayback()
         refreshPicartoNow()
         if (prefs.backgroundMonitor) LiveMonitorService.checkNow(this)
+    }
+
+    override fun onEdgeChanged(edge: String) {
+        prefs.preferredEdge = edge
+        PicartoApi.clearEdgeCache()
+        currentStreamUrl = null
+        stopPlayback()
+        refreshPicartoNow()
     }
 
     override fun onRoomChanged(room: String) {
@@ -1412,7 +1455,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         fgPollJob = lifecycleScope.launch {
             while (isActive && !prefs.backgroundMonitor) {
                 delay(15_000L)
-                val status = runCatching { PicartoApi.fetchStatus(prefs.picartoChannel) }.getOrNull()
+                val status = runCatching { PicartoApi.fetchStatus(prefs.picartoChannel, prefs.preferredEdge) }.getOrNull()
                 if (status != null) {
                     LiveMonitorRepository.update(status)
                     renderPicarto(status)
@@ -1423,7 +1466,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
     private fun refreshPicartoNow() {
         lifecycleScope.launch {
-            val status = runCatching { PicartoApi.fetchStatus(prefs.picartoChannel) }.getOrNull()
+            val status = runCatching { PicartoApi.fetchStatus(prefs.picartoChannel, prefs.preferredEdge) }.getOrNull()
             if (status != null) {
                 LiveMonitorRepository.update(status)
                 renderPicarto(status)
@@ -1448,7 +1491,10 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         binding.tvStreamTitle.text = "${p.channel} — ${p.title.ifBlank { getString(R.string.stream_no_title) }}"
         val metaParts = mutableListOf<String>()
         p.videoInfo?.let { metaParts.add(it) }
-        p.edgeOrigin?.let { metaParts.add(it) }
+        p.edgeOrigin?.let {
+            val edgeLabel = if (p.edgeLatencyMs != null) "$it (${p.edgeLatencyMs}ms)" else it
+            metaParts.add(edgeLabel)
+        }
         metaParts.add(p.checkedAt)
         binding.tvStreamMeta.text = metaParts.joinToString(" · ")
 
@@ -1499,6 +1545,13 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         val dataSourceFactory = OkHttpDataSource.Factory(HttpClients.media)
         val item = MediaItem.Builder()
             .setUri(targetUrl)
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(if (prefs.weakNetworkMode) 7_000L else 5_000L)
+                    .setMinOffsetMs(3_000L)
+                    .setMaxOffsetMs(11_000L)
+                    .build()
+            )
             .apply {
                 if (targetUrl.contains(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
             }
@@ -1517,6 +1570,8 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     }
 
     private fun stopPlayback() {
+        mainHandler.removeCallbacks(bufferingWatchdogRunnable)
+        bufferingStallCount = 0
         currentStreamUrl = null
         player?.stop()
         player?.clearMediaItems()
@@ -1887,6 +1942,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
 
     override fun onStop() {
         mainHandler.removeCallbacks(hudRunnable)
+        mainHandler.removeCallbacks(bufferingWatchdogRunnable)
         fgPollJob?.cancel()
         fgPollJob = null
         if (!isPipActive() && !isChangingConfigurations && !prefs.backgroundAudio) {
@@ -1904,6 +1960,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(osdHideRunnable)
         mainHandler.removeCallbacks(hudAutoHideRunnable)
+        mainHandler.removeCallbacks(bufferingWatchdogRunnable)
         fgPollJob?.cancel()
         runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
         HostChimePlayer.release()

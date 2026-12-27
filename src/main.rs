@@ -47,7 +47,7 @@ use wry::WebViewBuilderExtWindows;
 use crate::config::{AppConfig, CompressionSettings};
 use crate::fc2_chat::{Fc2ChatHandle, OutgoingComment};
 use crate::hardware::{detect_hardware, HardwareReport};
-use crate::picarto::{fetch_picarto_status, rewrite_m3u8, PicartoStatus};
+use crate::picarto::{fetch_picarto_status, rewrite_m3u8, PicartoStatus, SegmentPrefetchCache};
 use crate::proxy::DynamicProxy;
 use crate::recorder::MediaManager;
 use crate::translator::ChatTranslator;
@@ -76,6 +76,9 @@ struct AppState {
     base_dir: PathBuf,
     http: Client,
     stream_http: Client,
+    mp4_http: Client,
+    dynamic_proxy: DynamicProxy,
+    seg_cache: Arc<SegmentPrefetchCache>,
     config: Arc<RwLock<AppConfig>>,
     picarto_status: Arc<RwLock<Option<PicartoStatus>>>,
     manual_stopped_live_channel: Arc<RwLock<Option<String>>>,
@@ -178,6 +181,7 @@ struct UpdateSettingsReq {
     copy_snapshot_to_clipboard: Option<bool>,
     auto_translate_host: Option<bool>,
     bookmarks: Option<Vec<config::ChannelBookmark>>,
+    preferred_edge: Option<String>,
     translate_engine: Option<String>,
     translate_api_format: Option<String>,
     translate_api_url: Option<String>,
@@ -286,7 +290,9 @@ async fn run_backend(
 
     let proxy_for_stream = dynamic_proxy.clone();
     let stream_http = Client::builder()
-        .connect_timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(8))
+        .read_timeout(Duration::from_secs(12))
+        .tcp_nodelay(true)
         .tcp_keepalive(Some(Duration::from_secs(30)))
         .pool_idle_timeout(Some(Duration::from_secs(90)))
         .pool_max_idle_per_host(8)
@@ -294,6 +300,17 @@ async fn run_backend(
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .build()
         .unwrap_or_else(|_| http.clone());
+
+    let proxy_for_mp4 = dynamic_proxy.clone();
+    let mp4_http = Client::builder()
+        .connect_timeout(Duration::from_secs(8))
+        .read_timeout(Duration::from_secs(20))
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(Duration::from_secs(30)))
+        .proxy(reqwest::Proxy::custom(move |_url| proxy_for_mp4.get()))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .build()
+        .unwrap_or_else(|_| stream_http.clone());
 
     let (event_tx, _) = broadcast::channel::<serde_json::Value>(1024);
 
@@ -381,6 +398,9 @@ async fn run_backend(
         base_dir,
         http,
         stream_http,
+        mp4_http,
+        dynamic_proxy: dynamic_proxy.clone(),
+        seg_cache: Arc::new(SegmentPrefetchCache::new()),
         config: Arc::new(RwLock::new(cfg)),
         picarto_status: Arc::new(RwLock::new(None)),
         manual_stopped_live_channel: Arc::new(RwLock::new(None)),
@@ -424,6 +444,8 @@ async fn run_backend(
         .route("/api/hardware", get(api_hardware))
         .route("/api/picarto/status", get(api_picarto_status))
         .route("/api/picarto/channel", post(api_switch_channel))
+        .route("/api/picarto/edge/probe", post(api_probe_edges))
+        .route("/api/stream/ws-mp4", get(api_proxy_ws_mp4))
         .route("/api/stream/live.m3u8", get(api_live_m3u8))
         .route("/api/stream/m3u8", get(api_proxy_m3u8))
         .route("/api/stream/proxy", get(api_proxy_segment))
@@ -693,8 +715,11 @@ fn main() -> anyhow::Result<()> {
                 UserEvent::CheckLiveNow => {
                     let st = app_state.clone();
                     rt_handle.spawn(async move {
-                        let ch = st.config.read().await.picarto_channel.clone();
-                        if let Ok(status) = fetch_picarto_status(&st.http, &ch).await {
+                        let (ch, pref_edge) = {
+                            let cfg = st.config.read().await;
+                            (cfg.picarto_channel.clone(), cfg.preferred_edge.clone())
+                        };
+                        if let Ok(status) = fetch_picarto_status(&st.http, &ch, &pref_edge).await {
                             *st.picarto_status.write().await = Some(status.clone());
                             let _ = st.event_tx.send(serde_json::json!({
                                 "type": "picarto_status",
@@ -728,10 +753,11 @@ fn spawn_picarto_poller(state: Arc<AppState>) {
         let mut was_live: Option<bool> = None;
 
         loop {
-            let (channel, auto_record, notify_on_live, is_en, comp_settings) = {
+            let (channel, pref_edge, auto_record, notify_on_live, is_en, comp_settings) = {
                 let cfg = state.config.read().await;
                 (
                     cfg.picarto_channel.clone(),
+                    cfg.preferred_edge.clone(),
                     cfg.auto_record_on_live,
                     cfg.notify_on_live,
                     cfg.ui_lang.eq_ignore_ascii_case("en"),
@@ -745,7 +771,7 @@ fn spawn_picarto_poller(state: Arc<AppState>) {
                 *state.manual_stopped_live_channel.write().await = None;
             }
 
-            match fetch_picarto_status(&state.http, &channel).await {
+            match fetch_picarto_status(&state.http, &channel, &pref_edge).await {
                 Ok(status) => {
                     let is_live = status.online || status.streaming;
                     let stream_url = status.hls_url.clone().or_else(|| status.mp4_url.clone());
@@ -928,7 +954,7 @@ async fn api_bootstrap(State(state): State<Arc<AppState>>) -> impl IntoResponse 
     let config = state.config.read().await.clone();
     let mut picarto = state.picarto_status.read().await.clone();
     if picarto.is_none() {
-        if let Ok(fresh) = fetch_picarto_status(&state.http, &config.picarto_channel).await {
+        if let Ok(fresh) = fetch_picarto_status(&state.http, &config.picarto_channel, &config.preferred_edge).await {
             let mut st = state.picarto_status.write().await;
             *st = Some(fresh.clone());
             picarto = Some(fresh);
@@ -988,13 +1014,17 @@ async fn api_picarto_status(
     State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    let ch = if let Some(c) = params.get("channel").filter(|s| !s.trim().is_empty()) {
-        c.trim().to_string()
-    } else {
-        state.config.read().await.picarto_channel.clone()
+    let (ch, pref_edge) = {
+        let cfg = state.config.read().await;
+        let c = if let Some(c) = params.get("channel").filter(|s| !s.trim().is_empty()) {
+            c.trim().to_string()
+        } else {
+            cfg.picarto_channel.clone()
+        };
+        (c, cfg.preferred_edge.clone())
     };
 
-    match fetch_picarto_status(&state.http, &ch).await {
+    match fetch_picarto_status(&state.http, &ch, &pref_edge).await {
         Ok(status) => {
             if ch.eq_ignore_ascii_case(&state.config.read().await.picarto_channel) {
                 let mut st = state.picarto_status.write().await;
@@ -1014,14 +1044,16 @@ async fn api_switch_channel(
     if ch.is_empty() {
         return err_resp(StatusCode::BAD_REQUEST, "频道名不能为空");
     }
-    {
+    let pref_edge = {
         let mut cfg = state.config.write().await;
         cfg.picarto_channel = ch.clone();
         if let Err(e) = cfg.save_to_dir(&state.base_dir) {
             log_warn!("Failed to persist config.json: {}", e);
         }
-    }
-    match fetch_picarto_status(&state.http, &ch).await {
+        cfg.preferred_edge.clone()
+    };
+    picarto::clear_edge_cache();
+    match fetch_picarto_status(&state.http, &ch, &pref_edge).await {
         Ok(status) => {
             {
                 let mut st = state.picarto_status.write().await;
@@ -1037,15 +1069,156 @@ async fn api_switch_channel(
     }
 }
 
+async fn api_probe_edges(State(state): State<Arc<AppState>>) -> Response {
+    let (channel, stream_name) = {
+        let ch = state.config.read().await.picarto_channel.clone();
+        let sn = state
+            .picarto_status
+            .read()
+            .await
+            .as_ref()
+            .and_then(|s| s.stream_name.clone())
+            .unwrap_or_else(|| format!("golive+{}", ch));
+        (ch, sn)
+    };
+    picarto::clear_edge_cache();
+    let results = picarto::probe_edges(&state.http, &stream_name).await;
+    let pref_edge = state.config.read().await.preferred_edge.clone();
+    let mut active_edge: Option<String> = None;
+    let mut edge_latency_ms: Option<u64> = None;
+    if let Ok(fresh) = fetch_picarto_status(&state.http, &channel, &pref_edge).await {
+        active_edge = fresh.edge_origin.clone();
+        edge_latency_ms = fresh.edge_latency_ms;
+        *state.picarto_status.write().await = Some(fresh.clone());
+        let _ = state.event_tx.send(serde_json::json!({
+            "type": "picarto_status",
+            "data": fresh
+        }));
+    } else if let Some(best) = results.iter().find(|r| r.ok) {
+        active_edge = Some(best.edge.clone());
+        edge_latency_ms = best.latency_ms;
+    }
+    Json(serde_json::json!({
+        "ok": true,
+        "results": results,
+        "active_edge": active_edge,
+        "edge_latency_ms": edge_latency_ms
+    }))
+    .into_response()
+}
+
+async fn api_proxy_ws_mp4(
+    State(state): State<Arc<AppState>>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let (channel, pref_edge) = {
+        let cfg = state.config.read().await;
+        (cfg.picarto_channel.clone(), cfg.preferred_edge.clone())
+    };
+    let ws_url = {
+        let cached = state.picarto_status.read().await.clone();
+        cached.and_then(|s| s.ws_mp4_url)
+    };
+    let ws_url = match ws_url {
+        Some(u) => u,
+        None => match fetch_picarto_status(&state.http, &channel, &pref_edge).await {
+            Ok(s) => {
+                let u = s.ws_mp4_url.clone();
+                *state.picarto_status.write().await = Some(s);
+                match u {
+                    Some(x) => x,
+                    None => return err_resp(StatusCode::NOT_FOUND, "主播当前未开播，无可用 WS-MP4 流"),
+                }
+            }
+            Err(e) => return err_resp(StatusCode::BAD_GATEWAY, format!("获取 WS-MP4 流失败: {}", e)),
+        },
+    };
+    let proxy_url = state.dynamic_proxy.get();
+    ws.on_upgrade(move |client_ws| handle_ws_mp4_proxy(client_ws, ws_url, proxy_url))
+}
+
+async fn handle_ws_mp4_proxy(
+    client_ws: WebSocket,
+    upstream_url: String,
+    proxy_url: Option<String>,
+) {
+    use tokio_tungstenite::tungstenite::Message as TsMessage;
+    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let upstream_ws = match proxy::connect_ws_with_proxy(
+        &upstream_url,
+        "https://picarto.tv",
+        ua,
+        proxy_url.as_deref(),
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("WS-MP4 upstream connect failed ({}): {}", upstream_url, e);
+            let (mut c_tx, _) = client_ws.split();
+            let _ = c_tx.send(Message::Close(None)).await;
+            return;
+        }
+    };
+
+    let (mut c_tx, mut c_rx) = client_ws.split();
+    let (mut u_tx, mut u_rx) = upstream_ws.split();
+
+    let c_to_u = async {
+        while let Some(Ok(msg)) = c_rx.next().await {
+            let out = match msg {
+                Message::Text(t) => TsMessage::Text(t),
+                Message::Binary(b) => TsMessage::Binary(b),
+                Message::Ping(p) => TsMessage::Ping(p),
+                Message::Pong(p) => TsMessage::Pong(p),
+                Message::Close(_) => {
+                    let _ = u_tx.send(TsMessage::Close(None)).await;
+                    break;
+                }
+            };
+            if u_tx.send(out).await.is_err() {
+                break;
+            }
+        }
+    };
+
+    let u_to_c = async {
+        while let Some(Ok(msg)) = u_rx.next().await {
+            let out = match msg {
+                TsMessage::Text(t) => Message::Text(t),
+                TsMessage::Binary(b) => Message::Binary(b),
+                TsMessage::Ping(p) => Message::Ping(p),
+                TsMessage::Pong(p) => Message::Pong(p),
+                TsMessage::Close(_) => {
+                    let _ = c_tx.send(Message::Close(None)).await;
+                    break;
+                }
+                TsMessage::Frame(_) => continue,
+            };
+            if c_tx.send(out).await.is_err() {
+                break;
+            }
+        }
+    };
+
+    tokio::select! {
+        _ = c_to_u => {},
+        _ = u_to_c => {},
+    }
+}
+
 async fn api_live_m3u8(State(state): State<Arc<AppState>>) -> Response {
-    let channel = state.config.read().await.picarto_channel.clone();
+    let (channel, pref_edge) = {
+        let cfg = state.config.read().await;
+        (cfg.picarto_channel.clone(), cfg.preferred_edge.clone())
+    };
     let hls_url = {
         let cached = state.picarto_status.read().await.clone();
         cached.and_then(|s| s.hls_url)
     };
     let hls_url = match hls_url {
         Some(u) => u,
-        None => match fetch_picarto_status(&state.http, &channel).await {
+        None => match fetch_picarto_status(&state.http, &channel, &pref_edge).await {
             Ok(s) => {
                 let u = s.hls_url.clone();
                 *state.picarto_status.write().await = Some(s);
@@ -1057,7 +1230,7 @@ async fn api_live_m3u8(State(state): State<Arc<AppState>>) -> Response {
             Err(e) => return err_resp(StatusCode::BAD_GATEWAY, format!("获取直播流失败: {}", e)),
         },
     };
-    proxy_m3u8_internal(&state.stream_http, &hls_url).await
+    proxy_m3u8_internal(&state.stream_http, &state.seg_cache, &hls_url).await
 }
 
 async fn api_proxy_m3u8(
@@ -1067,7 +1240,7 @@ async fn api_proxy_m3u8(
     if !is_allowed_picarto_url(&q.url) {
         return err_resp(StatusCode::FORBIDDEN, "仅允许代理 Picarto 流媒体域名");
     }
-    proxy_m3u8_internal(&state.stream_http, &q.url).await
+    proxy_m3u8_internal(&state.stream_http, &state.seg_cache, &q.url).await
 }
 
 fn is_transient_status(status: reqwest::StatusCode) -> bool {
@@ -1109,20 +1282,30 @@ async fn fetch_with_retry(
     }
 }
 
-async fn proxy_m3u8_internal(http: &Client, url: &str) -> Response {
+async fn proxy_m3u8_internal(
+    http: &Client,
+    seg_cache: &Arc<SegmentPrefetchCache>,
+    url: &str,
+) -> Response {
     match fetch_with_retry(http, url, "https://picarto.tv/", 3).await {
         Ok(resp) if resp.status().is_success() => {
             let final_url = resp.url().to_string();
             match resp.text().await {
-                Ok(text) => match rewrite_m3u8(&final_url, &text) {
-                    Ok(rewritten) => Response::builder()
-                        .status(StatusCode::OK)
-                        .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl; charset=utf-8")
-                        .header(header::CACHE_CONTROL, "no-cache")
-                        .body(Body::from(rewritten))
-                        .unwrap(),
-                    Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-                },
+                Ok(text) => {
+                    let tail_segs = picarto::extract_segment_urls(&final_url, &text, 3);
+                    if !tail_segs.is_empty() {
+                        seg_cache.prefetch_many(http.clone(), tail_segs);
+                    }
+                    match rewrite_m3u8(&final_url, &text) {
+                        Ok(rewritten) => Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl; charset=utf-8")
+                            .header(header::CACHE_CONTROL, "no-cache")
+                            .body(Body::from(rewritten))
+                            .unwrap(),
+                        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+                    }
+                }
                 Err(e) => err_resp(StatusCode::BAD_GATEWAY, e.to_string()),
             }
         }
@@ -1141,6 +1324,20 @@ async fn api_proxy_segment(
     if !is_allowed_picarto_url(&q.url) {
         return err_resp(StatusCode::FORBIDDEN, "仅允许代理 Picarto 流媒体域名");
     }
+    if let Some((data, ct)) = state
+        .seg_cache
+        .get_or_await_inflight(&q.url, Duration::from_secs(10))
+        .await
+    {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, ct)
+            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::CONTENT_LENGTH, data.len())
+            .header("X-Cache", "HIT")
+            .body(Body::from(data))
+            .unwrap();
+    }
     match fetch_with_retry(&state.stream_http, &q.url, "https://picarto.tv/", 3).await {
         Ok(resp) => {
             let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::OK);
@@ -1150,6 +1347,23 @@ async fn api_proxy_segment(
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("video/mp2t")
                 .to_string();
+            if status.is_success() {
+                if let Ok(bytes) = resp.bytes().await {
+                    let len = bytes.len();
+                    if len > 0 && len <= 8 * 1024 * 1024 {
+                        state.seg_cache.put(q.url.clone(), bytes.clone(), ct.clone()).await;
+                    }
+                    return Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, ct)
+                        .header(header::CACHE_CONTROL, "no-cache")
+                        .header(header::CONTENT_LENGTH, len)
+                        .header("X-Cache", "MISS")
+                        .body(Body::from(bytes))
+                        .unwrap();
+                }
+                return err_resp(StatusCode::BAD_GATEWAY, "读取上游分片数据失败");
+            }
             let content_len = resp.headers().get(header::CONTENT_LENGTH).cloned();
             let stream = resp.bytes_stream();
             let mut builder = Response::builder()
@@ -1176,7 +1390,7 @@ async fn api_proxy_mp4(State(state): State<Arc<AppState>>) -> Response {
         return err_resp(StatusCode::NOT_FOUND, "当前无可用 MP4 直播流");
     };
     match state
-        .stream_http
+        .mp4_http
         .get(&url)
         .header("Referer", "https://picarto.tv/")
         .send()
@@ -1272,6 +1486,13 @@ async fn api_update_settings(
             })
             .take(20)
             .collect();
+    }
+    if let Some(edge) = req.preferred_edge {
+        let norm = picarto::normalize_edge(&edge);
+        if cfg.preferred_edge != norm {
+            cfg.preferred_edge = norm;
+            picarto::clear_edge_cache();
+        }
     }
     if let Some(eng) = req.translate_engine {
         cfg.translate_engine = translator::normalize_engine(&eng).to_string();
@@ -1533,11 +1754,11 @@ async fn api_app_quit(State(state): State<Arc<AppState>>) -> Response {
 }
 
 async fn api_record_start(State(state): State<Arc<AppState>>) -> Response {
-    let (channel, comp_settings) = {
+    let (channel, pref_edge, comp_settings) = {
         let cfg = state.config.read().await;
-        (cfg.picarto_channel.clone(), cfg.compression.clone())
+        (cfg.picarto_channel.clone(), cfg.preferred_edge.clone(), cfg.compression.clone())
     };
-    let status = match fetch_picarto_status(&state.http, &channel).await {
+    let status = match fetch_picarto_status(&state.http, &channel, &pref_edge).await {
         Ok(s) => {
             *state.picarto_status.write().await = Some(s.clone());
             s

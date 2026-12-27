@@ -256,7 +256,8 @@
             <span data-i18n="stream.weakNetShort">弱网缓冲</span>
           </label>
           <div class="seg-ctrl" role="group">
-            <button id="btnModeHls" type="button" class="seg-btn active" onclick="switchPlaybackMode('hls')" data-i18n="stream.hlsPlay">HLS</button>
+            <button id="btnModeWs" type="button" class="seg-btn active" onclick="switchPlaybackMode('ws')" data-i18n="stream.wsPlay">WS</button>
+            <button id="btnModeHls" type="button" class="seg-btn" onclick="switchPlaybackMode('hls')" data-i18n="stream.hlsPlay">HLS</button>
             <button id="btnModeMp4" type="button" class="seg-btn" onclick="switchPlaybackMode('mp4')" data-i18n="stream.mp4Play">MP4</button>
           </div>
           <button id="btnSnapshot" type="button" class="btn btn-sm btn-pill" onclick="takeSnapshot()" data-i18n-title="player.snapshotHint" title="高清无损 PNG 截图 (Alt+S)">
@@ -664,6 +665,26 @@
               <span class="rx-track"><span class="rx-thumb"></span></span>
             </label>
           </div>
+          <div class="toggle-row" style="gap:10px;align-items:center;">
+            <div style="min-width:0;flex:1;">
+              <div class="toggle-info-title" data-i18n="edge.title">直播边缘节点</div>
+              <div id="edgeProbeResult" class="toggle-info-desc" data-i18n="edge.desc">自动测速选择最快的 Picarto 节点（LA / NY / Miami / Dallas / EU-West）</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+              <select id="edgeNodeSelect" class="input-sm mono" style="width:170px;" onchange="onEdgeNodeChange(this.value)">
+                <option value="auto" data-i18n="edge.auto">自动择优</option>
+                <option value="edge1-us-losangeles">US · Los Angeles</option>
+                <option value="edge1-us-newyork">US · New York</option>
+                <option value="edge1-us-miami">US · Miami</option>
+                <option value="edge1-us-dallas">US · Dallas</option>
+                <option value="edge1-eu-west">EU · West</option>
+              </select>
+              <button id="btnProbeEdges" type="button" class="btn btn-sm btn-pill" onclick="probeEdgeNodes()">
+                <i data-lucide="refresh-cw" class="lucide-sm"></i>
+                <span data-i18n="edge.probe">测速择优</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -735,7 +756,7 @@
         <div class="section-head" style="margin-bottom:4px;">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <div class="section-title" data-i18n="update.title">软件更新</div>
-            <span id="updateVersionPill" class="pill pill-xs mono">v1.4.0</span>
+            <span id="updateVersionPill" class="pill pill-xs mono">v1.5.0</span>
             <span id="updateStatusPill" class="pill pill-xs" data-i18n="update.statusIdle">待检查</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">

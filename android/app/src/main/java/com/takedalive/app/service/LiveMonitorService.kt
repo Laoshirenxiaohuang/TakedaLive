@@ -110,7 +110,7 @@ class LiveMonitorService : Service() {
             lastChannel = ch
             wasLive = null
         }
-        val status = runCatching { PicartoApi.fetchStatus(ch) }.getOrNull() ?: return wasLive == true
+        val status = runCatching { PicartoApi.fetchStatus(ch, prefs.preferredEdge) }.getOrNull() ?: return wasLive == true
         val isLive = status.online || status.streaming
         LiveMonitorRepository.update(status)
 

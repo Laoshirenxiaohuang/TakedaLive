@@ -21,6 +21,7 @@ import com.takedalive.app.data.AppPrefs
 import com.takedalive.app.data.ChannelBookmark
 import com.takedalive.app.net.AppUpdater
 import com.takedalive.app.net.ChatTranslator
+import com.takedalive.app.net.PicartoApi
 import com.takedalive.app.net.UpdateUiState
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -28,6 +29,7 @@ import java.util.Locale
 interface SettingsHost {
     val appPrefs: AppPrefs
     fun onChannelChanged(channel: String)
+    fun onEdgeChanged(edge: String)
     fun onRoomChanged(room: String)
     fun onAutoSaveChanged(enabled: Boolean)
     fun onHostSoundChanged(enabled: Boolean)
@@ -220,6 +222,66 @@ class SettingsBottomSheet : BottomSheetDialogFragment() {
         val btnPoll15 = view.findViewById<TextView>(R.id.btnPoll15)
         val btnPoll30 = view.findViewById<TextView>(R.id.btnPoll30)
         val btnPoll60 = view.findViewById<TextView>(R.id.btnPoll60)
+
+        val tvEdgeValue = view.findViewById<TextView>(R.id.tvEdgeValue)
+        val btnSelectEdge = view.findViewById<MaterialButton>(R.id.btnSelectEdge)
+        val btnProbeEdges = view.findViewById<MaterialButton>(R.id.btnProbeEdges)
+        fun renderEdgeValue() {
+            val e = prefs.preferredEdge
+            tvEdgeValue.text = if (e == PicartoApi.EDGE_AUTO) getString(R.string.settings_edge_auto) else e
+        }
+        renderEdgeValue()
+        btnSelectEdge.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            val keys = listOf(PicartoApi.EDGE_AUTO) + PicartoApi.KNOWN_EDGES
+            val labels = keys.map {
+                if (it == PicartoApi.EDGE_AUTO) getString(R.string.settings_edge_auto) else it
+            }.toTypedArray()
+            androidx.appcompat.app.AlertDialog.Builder(ctx)
+                .setTitle(R.string.settings_edge_title)
+                .setItems(labels) { _, which ->
+                    val chosen = keys[which]
+                    host.onEdgeChanged(chosen)
+                    renderEdgeValue()
+                    Toast.makeText(
+                        ctx,
+                        getString(R.string.toast_edge_switched, labels[which]),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .setNegativeButton(R.string.action_close, null)
+                .show()
+        }
+        btnProbeEdges.setOnClickListener {
+            btnProbeEdges.isEnabled = false
+            tvEdgeValue.text = getString(R.string.settings_edge_probing)
+            val streamName = "golive+${prefs.picartoChannel}"
+            viewLifecycleOwner.lifecycleScope.launch {
+                val results = PicartoApi.probeEdges(streamName)
+                if (!isAdded) return@launch
+                btnProbeEdges.isEnabled = true
+                renderEdgeValue()
+                val ctx = context ?: return@launch
+                val labels = results.map { r ->
+                    if (r.ok && r.latencyMs != null) "${r.edge} (${r.latencyMs}ms)"
+                    else "${r.edge} (${getString(R.string.settings_edge_unreachable)})"
+                }.toTypedArray()
+                androidx.appcompat.app.AlertDialog.Builder(ctx)
+                    .setTitle(R.string.settings_edge_probe_title)
+                    .setItems(labels) { _, which ->
+                        val chosen = results[which].edge
+                        host.onEdgeChanged(chosen)
+                        renderEdgeValue()
+                        Toast.makeText(
+                            ctx,
+                            getString(R.string.toast_edge_switched, chosen),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    .setNegativeButton(R.string.action_close, null)
+                    .show()
+            }
+        }
         fun applyPollSeg(sec: Int) {
             val ctx = context ?: return
             listOf(15 to btnPoll15, 30 to btnPoll30, 60 to btnPoll60).forEach { (v, tv) ->

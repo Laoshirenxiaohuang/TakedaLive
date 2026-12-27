@@ -156,6 +156,14 @@
     <string name="settings_bg_audio">Continue audio in background</string>
     <string name="settings_bg_audio_desc">Disable to auto-pause stream when leaving the app</string>
     <string name="settings_poll_interval">Offline check interval</string>
+    <string name="settings_edge_title">Stream edge server</string>
+    <string name="settings_edge_auto">Auto Fastest</string>
+    <string name="settings_edge_select">Select</string>
+    <string name="settings_edge_probe">Probe</string>
+    <string name="settings_edge_probing">Probing 5 edges…</string>
+    <string name="settings_edge_probe_title">Edge Latency (tap to switch)</string>
+    <string name="settings_edge_unreachable">unreachable</string>
+    <string name="toast_edge_switched">Edge switched: %1$s</string>
     <string name="settings_tr_title">Chat Translation</string>
     <string name="settings_tr_desc">Free Google MT by default; switch to Custom AI for model discovery</string>
     <string name="settings_tr_engine_google">Google MT</string>

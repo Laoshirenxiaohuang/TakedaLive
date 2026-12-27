@@ -84,6 +84,7 @@ pub struct AppConfig {
     pub copy_snapshot_to_clipboard: bool,
     pub auto_translate_host: bool,
     pub bookmarks: Vec<ChannelBookmark>,
+    pub preferred_edge: String,
     pub translate_engine: String,
     pub translate_api_format: String,
     pub translate_api_url: String,
@@ -110,6 +111,7 @@ struct PersistedConfig {
     copy_snapshot_to_clipboard: bool,
     auto_translate_host: bool,
     bookmarks: Vec<ChannelBookmark>,
+    preferred_edge: String,
     translate_engine: Option<String>,
     translate_api_format: String,
     translate_api_url: String,
@@ -137,6 +139,7 @@ impl Default for PersistedConfig {
             copy_snapshot_to_clipboard: true,
             auto_translate_host: false,
             bookmarks: Vec::new(),
+            preferred_edge: crate::picarto::EDGE_AUTO.to_string(),
             translate_engine: None,
             translate_api_format: crate::translator::FORMAT_OPENAI.to_string(),
             translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
@@ -174,6 +177,7 @@ impl Default for AppConfig {
             copy_snapshot_to_clipboard: true,
             auto_translate_host: false,
             bookmarks: Vec::new(),
+            preferred_edge: crate::picarto::EDGE_AUTO.to_string(),
             translate_engine: crate::translator::ENGINE_GOOGLE.to_string(),
             translate_api_format: crate::translator::FORMAT_OPENAI.to_string(),
             translate_api_url: crate::translator::DEFAULT_TRANSLATE_URL.to_string(),
@@ -248,6 +252,7 @@ impl AppConfig {
                             p.translate_model.trim().to_string()
                         };
                         cfg.translate_api_key = p.translate_api_key.trim().to_string();
+                        cfg.preferred_edge = crate::picarto::normalize_edge(&p.preferred_edge);
                         cfg.translate_api_format =
                             crate::translator::normalize_api_format(&p.translate_api_format)
                                 .to_string();
@@ -298,6 +303,7 @@ impl AppConfig {
             copy_snapshot_to_clipboard: self.copy_snapshot_to_clipboard,
             auto_translate_host: self.auto_translate_host,
             bookmarks: self.bookmarks.clone(),
+            preferred_edge: crate::picarto::normalize_edge(&self.preferred_edge),
             translate_engine: Some(
                 crate::translator::normalize_engine(&self.translate_engine).to_string(),
             ),
@@ -373,6 +379,7 @@ mod tests {
             picarto_channel: "TakedaHiromitu01".into(),
             fc2_room_id: "63167738".into(),
         }];
+        cfg.preferred_edge = "edge1-us-newyork".into();
         cfg.translate_engine = "ai".into();
         cfg.translate_api_format = "anthropic".into();
         cfg.translate_api_url = "https://api.deepseek.com/v1/chat/completions".into();
@@ -401,6 +408,7 @@ mod tests {
         assert_eq!(loaded.bookmarks.len(), 1);
         assert_eq!(loaded.bookmarks[0].picarto_channel, "TakedaHiromitu01");
         assert_eq!(loaded.bookmarks[0].fc2_room_id, "63167738");
+        assert_eq!(loaded.preferred_edge, "edge1-us-newyork");
         assert_eq!(loaded.translate_engine, "ai");
         assert_eq!(loaded.translate_api_format, "anthropic");
         assert_eq!(loaded.translate_api_url, "https://api.deepseek.com/v1/chat/completions");
@@ -428,6 +436,7 @@ mod tests {
         assert!(loaded.weak_network_mode);
         assert!(loaded.auto_check_update);
         assert!(loaded.copy_snapshot_to_clipboard);
+        assert_eq!(loaded.preferred_edge, "auto");
         assert_eq!(loaded.translate_engine, "google");
         assert_eq!(loaded.translate_api_format, "openai");
         assert_eq!(loaded.translate_api_url, crate::translator::DEFAULT_TRANSLATE_URL);
@@ -446,6 +455,7 @@ mod tests {
         .unwrap();
         let loaded = AppConfig::load_from_dir(&dir);
         assert_eq!(loaded.translate_api_key, "legacy_placeholder_key");
+        assert_eq!(loaded.preferred_edge, "auto");
         assert_eq!(loaded.translate_engine, "ai");
         assert_eq!(loaded.translate_api_format, "openai");
         assert_eq!(loaded.translate_api_url, crate::translator::DEFAULT_TRANSLATE_URL);

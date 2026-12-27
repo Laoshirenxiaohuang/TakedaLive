@@ -95,7 +95,11 @@ let selectedCodec = 'h264';
 let selectedQuality = 'lossless_visual';
 
 let hls = null;
-let playbackMode = 'hls';
+let wsPlayer = null;
+let wsLiveEdgeSec = 0;
+let wsRetryCount = 0;
+let playbackMode = (typeof window !== 'undefined' && window.MediaSource) ? 'ws' : 'hls';
+let preferredEdge = 'auto';
 let currentPlayingLive = false;
 let currentPlayingLocal = null;
 
@@ -984,6 +988,10 @@ async function bootstrap() {
     document.getElementById('chkAutoSaveChatSettings').checked = autoSaveChat;
     hostMsgSoundEnabled = data.config.host_msg_sound !== false;
     renderHostSoundUI();
+    preferredEdge = data.config.preferred_edge || 'auto';
+    const edgeSel = document.getElementById('edgeNodeSelect');
+    if (edgeSel) edgeSel.value = preferredEdge;
+    renderPlaybackModeButtons();
     weakNetworkMode = data.config.weak_network_mode !== false;
     document.getElementById('chkWeakNet').checked = weakNetworkMode;
     document.getElementById('chkWeakNetSettings').checked = weakNetworkMode;
@@ -1109,7 +1117,7 @@ function renderPicarto(p, tryPlay) {
   titleEl.textContent = `${p.channel} — ${p.title || t('stream.noTitle')}`;
   metaEl.innerHTML = [
     p.video_info ? `<span class="pill pill-xs is-hw">${esc(p.video_info)}</span>` : null,
-    p.edge_origin ? `<span>${esc(t('stream.node', { edge: p.edge_origin }))}</span>` : null,
+    p.edge_origin ? `<span>${esc(t('stream.node', { edge: p.edge_latency_ms != null ? `${p.edge_origin} (${p.edge_latency_ms}ms)` : p.edge_origin }))}</span>` : null,
     p.last_live ? `<span>${esc(t('stream.lastLive', { time: p.last_live }))}</span>` : null,
     `<span class="tnum">${esc(t('stream.refreshed', { time: p.checked_at }))}</span>`
   ].filter(Boolean).join('<span class="meta-sep">·</span>');
@@ -1187,6 +1195,8 @@ function updatePlayerHud() {
     let latency = null;
     if (hls && typeof hls.latency === 'number' && Number.isFinite(hls.latency)) {
       latency = hls.latency;
+    } else if (wsPlayer && wsLiveEdgeSec > 0 && video) {
+      latency = Math.max(0, wsLiveEdgeSec - video.currentTime);
     } else if (video && video.buffered && video.buffered.length > 0) {
       const end = video.buffered.end(video.buffered.length - 1);
       if (Number.isFinite(end)) latency = Math.max(0, end - video.currentTime);
@@ -1204,7 +1214,7 @@ function syncToLiveEdge() {
     video.currentTime = hls.liveSyncPosition;
   } else if (video.buffered && video.buffered.length > 0) {
     const end = video.buffered.end(video.buffered.length - 1);
-    video.currentTime = Math.max(0, end - 0.6);
+    video.currentTime = Math.max(0, end - (wsPlayer ? 0.5 : 0.6));
   }
   video.play().catch(() => {});
   updatePlayerHud();
@@ -1226,12 +1236,234 @@ async function togglePiP() {
   }
 }
 
+function renderPlaybackModeButtons() {
+  const btnWs = document.getElementById('btnModeWs');
+  const btnHls = document.getElementById('btnModeHls');
+  const btnMp4 = document.getElementById('btnModeMp4');
+  if (btnWs) btnWs.classList.toggle('active', playbackMode === 'ws');
+  if (btnHls) btnHls.classList.toggle('active', playbackMode === 'hls');
+  if (btnMp4) btnMp4.classList.toggle('active', playbackMode === 'mp4');
+}
+
+function stopWsMp4Playback() {
+  if (!wsPlayer) return;
+  const ctx = wsPlayer;
+  wsPlayer = null;
+  wsLiveEdgeSec = 0;
+  ctx.closed = true;
+  if (ctx.initTimer) clearTimeout(ctx.initTimer);
+  if (ctx.retryTimer) clearTimeout(ctx.retryTimer);
+  if (ctx.ws) {
+    try {
+      ctx.ws.onopen = null;
+      ctx.ws.onmessage = null;
+      ctx.ws.onerror = null;
+      ctx.ws.onclose = null;
+      ctx.ws.close();
+    } catch (_) {}
+  }
+  if (ctx.objectUrl) {
+    try { URL.revokeObjectURL(ctx.objectUrl); } catch (_) {}
+  }
+}
+
+function startWsMp4Playback(video) {
+  if (!window.MediaSource) {
+    playbackMode = 'hls';
+    renderPlaybackModeButtons();
+    startLivePlayback();
+    return;
+  }
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${proto}//${location.host}/api/stream/ws-mp4?t=${Date.now()}`;
+  const ctx = {
+    closed: false,
+    gotCodec: false,
+    gotFrame: false,
+    ws: null,
+    ms: null,
+    sb: null,
+    objectUrl: null,
+    queue: [],
+    trimming: false,
+    initTimer: null,
+    retryTimer: null,
+    appendsSinceTrim: 0
+  };
+  wsPlayer = ctx;
+  wsLiveEdgeSec = 0;
+
+  const fallbackToHls = () => {
+    if (ctx.closed || wsPlayer !== ctx) return;
+    stopWsMp4Playback();
+    toast(t('player.fallbackHls'));
+    playbackMode = 'hls';
+    renderPlaybackModeButtons();
+    startLivePlayback();
+  };
+
+  const retryOrFallback = () => {
+    if (ctx.closed || wsPlayer !== ctx || !currentPlayingLive || playbackMode !== 'ws') return;
+    wsRetryCount += 1;
+    if (wsRetryCount <= 2) {
+      stallRecovering = true;
+      updatePlayerHud();
+      const delay = wsRetryCount === 1 ? 1200 : 2500;
+      ctx.retryTimer = setTimeout(() => {
+        if (!ctx.closed && currentPlayingLive && playbackMode === 'ws') {
+          startLivePlayback();
+        }
+      }, delay);
+    } else {
+      wsRetryCount = 0;
+      fallbackToHls();
+    }
+  };
+
+  ctx.initTimer = setTimeout(() => {
+    if (!ctx.closed && !ctx.gotFrame) {
+      retryOrFallback();
+    }
+  }, 6000);
+
+  const trimOldBuffer = () => {
+    if (!ctx.sb || ctx.sb.updating || video.currentTime <= 30) return false;
+    try {
+      ctx.trimming = true;
+      ctx.sb.remove(0, Math.max(0.1, video.currentTime - 15));
+      return true;
+    } catch (_) {
+      ctx.trimming = false;
+      return false;
+    }
+  };
+
+  const drainQueue = () => {
+    if (ctx.closed || !ctx.sb || ctx.sb.updating || ctx.trimming) return;
+    if (ctx.appendsSinceTrim >= 200) {
+      ctx.appendsSinceTrim = 0;
+      if (trimOldBuffer()) return;
+    }
+    if (ctx.queue.length === 0) return;
+    const chunk = ctx.queue.shift();
+    try {
+      ctx.sb.appendBuffer(chunk);
+      ctx.appendsSinceTrim += 1;
+    } catch (e) {
+      if (e && e.name === 'QuotaExceededError') {
+        ctx.queue.unshift(chunk);
+        trimOldBuffer();
+      }
+    }
+  };
+
+  const initSourceBuffer = (codecs) => {
+    if (ctx.closed || !ctx.ms || ctx.ms.readyState !== 'open' || ctx.sb) return;
+    const mime = `video/mp4;codecs="${codecs.join(',')}"`;
+    if (!MediaSource.isTypeSupported(mime)) {
+      fallbackToHls();
+      return;
+    }
+    try {
+      const sb = ctx.ms.addSourceBuffer(mime);
+      sb.mode = 'segments';
+      sb.addEventListener('updateend', () => {
+        ctx.trimming = false;
+        if (video.buffered && video.buffered.length > 0) {
+          const bStart = video.buffered.start(0);
+          if (video.currentTime === 0 && bStart > 0.1) {
+            video.currentTime = bStart;
+          }
+        }
+        drainQueue();
+      });
+      ctx.sb = sb;
+      drainQueue();
+      if (ctx.ws && ctx.ws.readyState === WebSocket.OPEN) {
+        ctx.ws.send(JSON.stringify({ type: 'play' }));
+      }
+      video.play().catch(() => {});
+    } catch (_) {
+      fallbackToHls();
+    }
+  };
+
+  let ws;
+  try {
+    ws = new WebSocket(url);
+    ws.binaryType = 'arraybuffer';
+    ctx.ws = ws;
+  } catch (_) {
+    fallbackToHls();
+    return;
+  }
+
+  ws.onopen = () => {
+    if (ctx.closed) return;
+    try {
+      ws.send(JSON.stringify({ type: 'request_codec_data', supported_codecs: ['H264', 'AAC'] }));
+    } catch (_) {}
+  };
+
+  ws.onmessage = (ev) => {
+    if (ctx.closed || wsPlayer !== ctx) return;
+    if (typeof ev.data === 'string') {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.type === 'codec_data' && msg.data && Array.isArray(msg.data.codecs) && !ctx.gotCodec) {
+        ctx.gotCodec = true;
+        const ms = new MediaSource();
+        ctx.ms = ms;
+        ctx.objectUrl = URL.createObjectURL(ms);
+        video.src = ctx.objectUrl;
+        ms.addEventListener('sourceopen', () => {
+          initSourceBuffer(msg.data.codecs);
+        }, { once: true });
+      } else if (msg.type === 'on_time' && msg.data) {
+        if (typeof msg.data.end === 'number') wsLiveEdgeSec = msg.data.end * 0.001;
+        lastProgressAt = Date.now();
+        stallRecovering = false;
+        const behind = wsLiveEdgeSec - video.currentTime;
+        const catchThreshold = weakNetworkMode ? 8 : 5;
+        if (video.currentTime > 0 && behind > catchThreshold) {
+          if (video.playbackRate < 1.05) video.playbackRate = 1.06;
+        } else if (video.playbackRate !== 1.0 && behind < 3) {
+          video.playbackRate = 1.0;
+        }
+      } else if (msg.type === 'on_stop') {
+        retryOrFallback();
+      }
+      return;
+    }
+    const buf = new Uint8Array(ev.data);
+    if (!buf.byteLength) return;
+    if (!ctx.gotFrame) {
+      ctx.gotFrame = true;
+      wsRetryCount = 0;
+      stallRecovering = false;
+      if (ctx.initTimer) { clearTimeout(ctx.initTimer); ctx.initTimer = null; }
+      video.play().catch(() => {});
+    }
+    ctx.queue.push(buf);
+    if (ctx.queue.length > 240) ctx.queue.splice(0, ctx.queue.length - 120);
+    drainQueue();
+  };
+
+  ws.onerror = () => {
+    if (!ctx.closed && !ctx.gotFrame) retryOrFallback();
+  };
+
+  ws.onclose = () => {
+    if (!ctx.closed) retryOrFallback();
+  };
+}
+
 function checkPlaybackStall() {
   if (!currentPlayingLive || currentPlayingLocal) return;
   const video = document.getElementById('videoPlayer');
   if (!video || video.paused || !lastProgressAt) return;
   const idleMs = Date.now() - lastProgressAt;
-  if (idleMs >= 15000) {
+  if (idleMs >= 16000) {
     lastProgressAt = Date.now();
     stallRecovering = true;
     updatePlayerHud();
@@ -1240,14 +1472,21 @@ function checkPlaybackStall() {
         startLivePlayback();
       }
     });
-  } else if (idleMs >= 8000 && !stallRecovering) {
+  } else if (idleMs >= 9000 && !stallRecovering) {
     stallRecovering = true;
     updatePlayerHud();
     if (hls) {
       hls.startLoad();
-    } else if (video.buffered && video.buffered.length > 0) {
+    } else if (wsPlayer && video.buffered && video.buffered.length > 0) {
       const end = video.buffered.end(video.buffered.length - 1);
-      if (end > video.currentTime + 0.5) video.currentTime = Math.min(end - 0.3, video.currentTime + 0.8);
+      if (end > video.currentTime + 0.4) video.currentTime = Math.max(0, end - 0.3);
+    }
+  } else if (idleMs >= 5000 && video.buffered && video.buffered.length > 1) {
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (video.buffered.start(i) > video.currentTime + 0.05 && video.buffered.start(i) - video.currentTime < 8) {
+        video.currentTime = video.buffered.start(i);
+        break;
+      }
     }
   }
 }
@@ -1261,6 +1500,13 @@ function startLivePlayback() {
   lastProgressAt = Date.now();
   stallRecovering = false;
   fatalNetRetries = 0;
+  video.playbackRate = 1.0;
+  renderPlaybackModeButtons();
+
+  if (playbackMode === 'ws') {
+    startWsMp4Playback(video);
+    return;
+  }
 
   if (playbackMode === 'mp4') {
     video.src = '/api/stream/mp4?t=' + Date.now();
@@ -1273,35 +1519,37 @@ function startLivePlayback() {
     const retryCfg = weakNetworkMode
       ? {
           default: {
-            maxTimeToFirstByteMs: 20000,
-            maxLoadTimeMs: 30000,
-            timeoutRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 6000 },
-            errorRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 6000 }
+            maxTimeToFirstByteMs: 12000,
+            maxLoadTimeMs: 16000,
+            timeoutRetry: { maxNumRetry: 5, retryDelayMs: 300, maxRetryDelayMs: 3000 },
+            errorRetry: { maxNumRetry: 5, retryDelayMs: 300, maxRetryDelayMs: 3000 }
           }
         }
       : {
           default: {
-            maxTimeToFirstByteMs: 12000,
-            maxLoadTimeMs: 18000,
-            timeoutRetry: { maxNumRetry: 4, retryDelayMs: 400, maxRetryDelayMs: 3000 },
-            errorRetry: { maxNumRetry: 4, retryDelayMs: 400, maxRetryDelayMs: 3000 }
+            maxTimeToFirstByteMs: 9000,
+            maxLoadTimeMs: 12000,
+            timeoutRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+            errorRetry: { maxNumRetry: 4, retryDelayMs: 250, maxRetryDelayMs: 2000 }
           }
         };
 
+    // Tuned for Picarto MistServer's 14s live HLS window (7 segments x 2.0s)
     hls = new Hls({
-      lowLatencyMode: !weakNetworkMode,
-      liveSyncDurationCount: weakNetworkMode ? 5 : 3,
-      liveMaxLatencyDurationCount: weakNetworkMode ? 14 : 7,
-      maxLiveSyncPlaybackRate: weakNetworkMode ? 1.15 : 1.25,
-      maxBufferLength: weakNetworkMode ? 45 : 20,
-      maxMaxBufferLength: weakNetworkMode ? 90 : 40,
-      backBufferLength: 30,
-      maxBufferHole: weakNetworkMode ? 1.5 : 1.0,
-      highBufferWatchdogPeriod: 3,
-      nudgeOffset: 0.25,
-      nudgeMaxRetry: weakNetworkMode ? 8 : 6,
+      lowLatencyMode: false,
+      liveSyncDurationCount: weakNetworkMode ? 4 : 3,
+      liveMaxLatencyDurationCount: weakNetworkMode ? 7 : 6,
+      maxLiveSyncPlaybackRate: weakNetworkMode ? 1.08 : 1.15,
+      maxBufferLength: weakNetworkMode ? 18 : 12,
+      maxMaxBufferLength: 36,
+      backBufferLength: 20,
+      maxBufferHole: weakNetworkMode ? 1.2 : 0.8,
+      highBufferWatchdogPeriod: 2,
+      nudgeOffset: 0.2,
+      nudgeMaxRetry: 8,
+      maxFragLookUpTolerance: 0.25,
       capLevelToPlayerSize: true,
-      abrEwmaDefaultEstimate: 500000,
+      abrEwmaDefaultEstimate: 3500000,
       startFragPrefetch: true,
       enableWorker: true,
       manifestLoadPolicy: retryCfg,
@@ -1352,11 +1600,13 @@ function startLivePlayback() {
 
 function stopLivePlayback() {
   currentPlayingLive = false;
+  stopWsMp4Playback();
   if (hls) {
     hls.destroy();
     hls = null;
   }
   const video = document.getElementById('videoPlayer');
+  video.playbackRate = 1.0;
   video.removeAttribute('src');
   video.load();
 }
@@ -1381,12 +1631,55 @@ function backToLive() {
 }
 
 function switchPlaybackMode(mode) {
-  playbackMode = mode;
-  document.getElementById('btnModeHls').classList.toggle('active', mode === 'hls');
-  document.getElementById('btnModeMp4').classList.toggle('active', mode === 'mp4');
-  toast(t('toast.modeSwitched', { mode: mode.toUpperCase() }));
+  playbackMode = (mode === 'ws' || mode === 'mp4') ? mode : 'hls';
+  wsRetryCount = 0;
+  renderPlaybackModeButtons();
+  toast(t('toast.modeSwitched', { mode: playbackMode.toUpperCase() }));
   if (!currentPlayingLocal && lastPicarto && (lastPicarto.online || lastPicarto.streaming)) {
     startLivePlayback();
+  }
+}
+
+async function onEdgeNodeChange(edge) {
+  preferredEdge = edge || 'auto';
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preferred_edge: preferredEdge })
+  }).catch(() => {});
+  toast(t('edge.switched', { edge: preferredEdge === 'auto' ? t('edge.auto') : preferredEdge }));
+  await refreshStatus(false);
+  if (currentPlayingLive && !currentPlayingLocal && lastPicarto && (lastPicarto.online || lastPicarto.streaming)) {
+    startLivePlayback();
+  }
+}
+
+async function probeEdgeNodes() {
+  const btn = document.getElementById('btnProbeEdges');
+  const out = document.getElementById('edgeProbeResult');
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = t('edge.probing');
+  try {
+    const res = await fetch('/api/picarto/edge/probe', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(data.results)) {
+      const okList = data.results.filter(r => r.ok && r.latency_ms != null);
+      if (okList.length > 0) {
+        const summary = okList.slice(0, 3).map(r => `${r.edge.replace('edge1-', '')} ${r.latency_ms}ms`).join(' · ');
+        if (out) out.textContent = t('edge.probeDone', { summary });
+        if (currentPlayingLive && !currentPlayingLocal) {
+          startLivePlayback();
+        }
+      } else {
+        if (out) out.textContent = t('edge.probeFail');
+      }
+    } else {
+      if (out) out.textContent = t('edge.probeFail');
+    }
+  } catch (_) {
+    if (out) out.textContent = t('edge.probeFail');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -1799,6 +2092,7 @@ async function saveSettings() {
     auto_check_update: document.getElementById('chkAutoCheckUpdate').checked,
     copy_snapshot_to_clipboard: copySnapToClipboard,
     auto_translate_host: autoTranslateHost,
+    preferred_edge: preferredEdge,
     bookmarks: channelBookmarks,
     compression: {
       backend: selectedBackend,

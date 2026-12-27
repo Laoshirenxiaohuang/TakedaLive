@@ -1,7 +1,34 @@
 use anyhow::{Context, Result};
+use bytes::Bytes;
+use futures_util::future::join_all;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tokio::sync::{Notify, RwLock, Semaphore};
 use url::Url;
+
+pub const EDGE_AUTO: &str = "auto";
+pub const KNOWN_EDGES: &[&str] = &[
+    "edge1-us-losangeles",
+    "edge1-us-newyork",
+    "edge1-us-miami",
+    "edge1-us-dallas",
+    "edge1-eu-west",
+];
+const EDGE_CACHE_TTL: Duration = Duration::from_secs(300);
+const SEG_CACHE_MAX_ENTRIES: usize = 8;
+const SEG_CACHE_TTL: Duration = Duration::from_secs(30);
+const SEG_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+const SEG_PREFETCH_CONCURRENCY: usize = 3;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EdgeProbeResult {
+    pub edge: String,
+    pub ok: bool,
+    pub latency_ms: Option<u64>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PicartoStatus {
@@ -17,8 +44,10 @@ pub struct PicartoStatus {
     pub adult: bool,
     pub hls_url: Option<String>,
     pub mp4_url: Option<String>,
+    pub ws_mp4_url: Option<String>,
     pub stream_name: Option<String>,
     pub edge_origin: Option<String>,
+    pub edge_latency_ms: Option<u64>,
     pub video_info: Option<String>,
     pub checked_at: String,
 }
@@ -96,7 +125,156 @@ struct MistSource {
     url: Option<String>,
 }
 
-pub async fn fetch_picarto_status(client: &Client, channel: &str) -> Result<PicartoStatus> {
+static EDGE_CACHE: OnceLock<Mutex<HashMap<String, (String, u64, Instant)>>> = OnceLock::new();
+
+fn edge_cache() -> &'static Mutex<HashMap<String, (String, u64, Instant)>> {
+    EDGE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn clear_edge_cache() {
+    if let Ok(mut g) = edge_cache().lock() {
+        g.clear();
+    }
+}
+
+pub fn normalize_edge(raw: &str) -> String {
+    let mut s = raw.trim().to_ascii_lowercase();
+    if let Some(stripped) = s.strip_prefix("https://") {
+        s = stripped.to_string();
+    } else if let Some(stripped) = s.strip_prefix("http://") {
+        s = stripped.to_string();
+    }
+    if let Some(host) = s.split('/').next() {
+        s = host.to_string();
+    }
+    if let Some(prefix) = s.strip_suffix(".picarto.tv") {
+        s = prefix.to_string();
+    }
+    if KNOWN_EDGES.contains(&s.as_str()) {
+        s
+    } else {
+        EDGE_AUTO.to_string()
+    }
+}
+
+pub fn edge_base_url(edge: &str) -> String {
+    format!("https://{}.picarto.tv", edge)
+}
+
+pub fn ws_mp4_fallback_url(base_http: &str, encoded_name: &str) -> String {
+    let ws_base = base_http
+        .trim_end_matches('/')
+        .replacen("https://", "wss://", 1)
+        .replacen("http://", "ws://", 1);
+    format!("{}/stream/{}.mp4", ws_base, encoded_name)
+}
+
+async fn fetch_mist_json(
+    client: &Client,
+    edge_base: &str,
+    stream_name: &str,
+    timeout: Duration,
+) -> Option<(MistJson, u64)> {
+    let json_url = format!("{}/stream/json_{}.js", edge_base.trim_end_matches('/'), stream_name);
+    let started = Instant::now();
+    let resp = client
+        .get(&json_url)
+        .timeout(timeout)
+        .header("Referer", "https://picarto.tv/")
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let latency = started.elapsed().as_millis() as u64;
+    let mist = resp.json::<MistJson>().await.ok()?;
+    let has_sources = mist
+        .source
+        .as_ref()
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    if !has_sources {
+        return None;
+    }
+    Some((mist, latency))
+}
+
+pub async fn probe_edges(client: &Client, stream_name: &str) -> Vec<EdgeProbeResult> {
+    let futs = KNOWN_EDGES.iter().map(|edge| {
+        let client = client.clone();
+        let edge_str = (*edge).to_string();
+        let sname = stream_name.to_string();
+        async move {
+            let base = edge_base_url(&edge_str);
+            match fetch_mist_json(&client, &base, &sname, Duration::from_secs(4)).await {
+                Some((_, ms)) => EdgeProbeResult {
+                    edge: edge_str,
+                    ok: true,
+                    latency_ms: Some(ms),
+                },
+                None => EdgeProbeResult {
+                    edge: edge_str,
+                    ok: false,
+                    latency_ms: None,
+                },
+            }
+        }
+    });
+    let mut results = join_all(futs).await;
+    results.sort_by_key(|r| match (r.ok, r.latency_ms) {
+        (true, Some(ms)) => (0u8, ms),
+        _ => (1u8, u64::MAX),
+    });
+    results
+}
+
+fn apply_mist_json(status: &mut PicartoStatus, mist: MistJson) {
+    if let Some(sources) = mist.source {
+        for src in sources {
+            let mime = src.mime.as_deref().unwrap_or("");
+            let Some(u) = src.url else { continue };
+            if mime == "ws/video/mp4" && status.ws_mp4_url.is_none() {
+                status.ws_mp4_url = Some(u);
+            } else if mime.contains("mpegurl") && status.hls_url.is_none() {
+                status.hls_url = Some(u);
+            } else if mime == "html5/video/mp4" && status.mp4_url.is_none() {
+                status.mp4_url = Some(u);
+            }
+        }
+    }
+    if let Some(meta) = mist.meta {
+        if let Some(tracks) = meta.get("tracks").and_then(|t| t.as_object()) {
+            let mut parts = Vec::new();
+            for (_k, v) in tracks {
+                let ttype = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                if ttype == "video" {
+                    let w = v.get("width").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let h = v.get("height").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let fpks = v.get("fpks").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let codec = v.get("codec").and_then(|x| x.as_str()).unwrap_or("H264");
+                    if w > 0 && h > 0 {
+                        let fps = fpks as f64 / 1000.0;
+                        parts.push(format!("{} {}x{} {:.0}fps", codec, w, h, fps));
+                    }
+                } else if ttype == "audio" {
+                    let codec = v.get("codec").and_then(|x| x.as_str()).unwrap_or("AAC");
+                    let rate = v.get("rate").and_then(|x| x.as_u64()).unwrap_or(48000);
+                    parts.push(format!("{} {}Hz", codec, rate));
+                }
+            }
+            if !parts.is_empty() {
+                status.video_info = Some(parts.join(" / "));
+            }
+        }
+    }
+}
+
+pub async fn fetch_picarto_status(
+    client: &Client,
+    channel: &str,
+    preferred_edge: &str,
+) -> Result<PicartoStatus> {
     let channel = channel.trim();
     let checked_at = crate::util::now_hms();
 
@@ -124,8 +302,10 @@ pub async fn fetch_picarto_status(client: &Client, channel: &str) -> Result<Pica
         adult: false,
         hls_url: None,
         mp4_url: None,
+        ws_mp4_url: None,
         stream_name: None,
         edge_origin: None,
+        edge_latency_ms: None,
         video_info: None,
         checked_at: checked_at.clone(),
     };
@@ -216,72 +396,283 @@ pub async fn fetch_picarto_status(client: &Client, channel: &str) -> Result<Pica
 
     // Resolve MistServer stream sources when online
     if status.online || status.streaming {
-        let lb = lb_base.unwrap_or_else(|| "https://edge1-us-losangeles.picarto.tv".to_string());
+        let default_lb = lb_base.unwrap_or_else(|| "https://edge1-us-losangeles.picarto.tv".to_string());
         let stream_name = status
             .stream_name
             .clone()
             .unwrap_or_else(|| format!("golive+{}", status.channel));
         let encoded_name = urlencoding::encode(&stream_name);
-        let json_url = format!("{}/stream/json_{}.js", lb, stream_name);
+        let pref = normalize_edge(preferred_edge);
+        let ch_key = status.channel.to_ascii_lowercase();
 
-        if let Ok(resp) = client
-            .get(&json_url)
-            .header("Referer", "https://picarto.tv/")
-            .send()
-            .await
-        {
-            if resp.status().is_success() {
-                if let Ok(mist) = resp.json::<MistJson>().await {
-                    if let Some(sources) = mist.source {
-                        for src in sources {
-                            let mime = src.mime.as_deref().unwrap_or("");
-                            let Some(u) = src.url else { continue };
-                            if mime.contains("mpegurl") && status.hls_url.is_none() {
-                                status.hls_url = Some(u);
-                            } else if mime == "html5/video/mp4" && status.mp4_url.is_none() {
-                                status.mp4_url = Some(u);
-                            }
-                        }
+        let mut chosen_base = default_lb.clone();
+        let mut chosen_mist: Option<MistJson> = None;
+
+        if pref != EDGE_AUTO {
+            let pref_base = edge_base_url(&pref);
+            if let Some((mist, ms)) =
+                fetch_mist_json(client, &pref_base, &stream_name, Duration::from_secs(4)).await
+            {
+                chosen_base = pref_base;
+                status.edge_origin = Some(pref.clone());
+                status.edge_latency_ms = Some(ms);
+                chosen_mist = Some(mist);
+            } else if let Some((mist, ms)) =
+                fetch_mist_json(client, &default_lb, &stream_name, Duration::from_secs(4)).await
+            {
+                status.edge_latency_ms = Some(ms);
+                chosen_mist = Some(mist);
+            }
+        } else {
+            let cached_edge = edge_cache().lock().ok().and_then(|g| {
+                g.get(&ch_key).and_then(|(edge, ms, at)| {
+                    if at.elapsed() < EDGE_CACHE_TTL {
+                        Some((edge.clone(), *ms))
+                    } else {
+                        None
                     }
-                    if let Some(meta) = mist.meta {
-                        if let Some(tracks) = meta.get("tracks").and_then(|t| t.as_object()) {
-                            let mut parts = Vec::new();
-                            for (_k, v) in tracks {
-                                let ttype = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
-                                if ttype == "video" {
-                                    let w = v.get("width").and_then(|x| x.as_u64()).unwrap_or(0);
-                                    let h = v.get("height").and_then(|x| x.as_u64()).unwrap_or(0);
-                                    let fpks = v.get("fpks").and_then(|x| x.as_u64()).unwrap_or(0);
-                                    let codec = v.get("codec").and_then(|x| x.as_str()).unwrap_or("H264");
-                                    if w > 0 && h > 0 {
-                                        let fps = fpks as f64 / 1000.0;
-                                        parts.push(format!("{} {}x{} {:.0}fps", codec, w, h, fps));
-                                    }
-                                } else if ttype == "audio" {
-                                    let codec = v.get("codec").and_then(|x| x.as_str()).unwrap_or("AAC");
-                                    let rate = v.get("rate").and_then(|x| x.as_u64()).unwrap_or(48000);
-                                    parts.push(format!("{} {}Hz", codec, rate));
-                                }
-                            }
-                            if !parts.is_empty() {
-                                status.video_info = Some(parts.join(" / "));
-                            }
-                        }
+                })
+            });
+
+            if let Some((edge, cached_ms)) = cached_edge {
+                let cbase = edge_base_url(&edge);
+                if let Some((mist, ms)) =
+                    fetch_mist_json(client, &cbase, &stream_name, Duration::from_secs(4)).await
+                {
+                    chosen_base = cbase;
+                    status.edge_origin = Some(edge.clone());
+                    status.edge_latency_ms = Some(ms);
+                    chosen_mist = Some(mist);
+                    if let Ok(mut g) = edge_cache().lock() {
+                        g.insert(ch_key.clone(), (edge, ms.min(cached_ms.saturating_add(500)), Instant::now()));
                     }
+                }
+            }
+
+            if chosen_mist.is_none() {
+                let mut candidates: Vec<String> = KNOWN_EDGES.iter().map(|s| (*s).to_string()).collect();
+                if let Some(ref origin) = status.edge_origin {
+                    let norm = normalize_edge(origin);
+                    if norm != EDGE_AUTO && !candidates.contains(&norm) {
+                        candidates.push(norm);
+                    }
+                }
+                let futs = candidates.into_iter().map(|edge| {
+                    let c = client.clone();
+                    let sname = stream_name.clone();
+                    async move {
+                        let base = edge_base_url(&edge);
+                        fetch_mist_json(&c, &base, &sname, Duration::from_millis(3500))
+                            .await
+                            .map(|(mist, ms)| (edge, base, mist, ms))
+                    }
+                });
+                let results = join_all(futs).await;
+                let best = results
+                    .into_iter()
+                    .flatten()
+                    .min_by_key(|(_, _, _, ms)| *ms);
+                if let Some((edge, base, mist, ms)) = best {
+                    log_info!("Auto-selected fastest Picarto edge for {}: {} ({}ms)", status.channel, edge, ms);
+                    chosen_base = base;
+                    status.edge_origin = Some(edge.clone());
+                    status.edge_latency_ms = Some(ms);
+                    chosen_mist = Some(mist);
+                    if let Ok(mut g) = edge_cache().lock() {
+                        g.insert(ch_key, (edge, ms, Instant::now()));
+                    }
+                } else if let Some((mist, ms)) =
+                    fetch_mist_json(client, &default_lb, &stream_name, Duration::from_secs(4)).await
+                {
+                    status.edge_latency_ms = Some(ms);
+                    chosen_mist = Some(mist);
                 }
             }
         }
 
+        if let Some(mist) = chosen_mist {
+            apply_mist_json(&mut status, mist);
+        }
+
         // Direct fallback URLs if json_*.js didn't list them
+        if status.ws_mp4_url.is_none() {
+            status.ws_mp4_url = Some(ws_mp4_fallback_url(&chosen_base, &encoded_name));
+        }
         if status.hls_url.is_none() {
-            status.hls_url = Some(format!("{}/stream/hls/{}/index.m3u8", lb, encoded_name));
+            status.hls_url = Some(format!("{}/stream/hls/{}/index.m3u8", chosen_base, encoded_name));
         }
         if status.mp4_url.is_none() {
-            status.mp4_url = Some(format!("{}/stream/{}.mp4", lb, encoded_name));
+            status.mp4_url = Some(format!("{}/stream/{}.mp4", chosen_base, encoded_name));
         }
     }
 
     Ok(status)
+}
+
+/// Extract the last `max_tail` non-playlist media segment URLs from an m3u8 body.
+pub fn extract_segment_urls(base_url: &str, m3u8_body: &str, max_tail: usize) -> Vec<String> {
+    if max_tail == 0 {
+        return Vec::new();
+    }
+    let Ok(base) = Url::parse(base_url) else {
+        return Vec::new();
+    };
+    let mut segs = Vec::new();
+    for line in m3u8_body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Ok(abs) = base.join(trimmed) {
+            if !abs.path().to_ascii_lowercase().ends_with(".m3u8") {
+                segs.push(abs.to_string());
+            }
+        }
+    }
+    let skip = segs.len().saturating_sub(max_tail);
+    segs.into_iter().skip(skip).collect()
+}
+
+struct CachedSegment {
+    data: Bytes,
+    content_type: String,
+    stored_at: Instant,
+}
+
+/// Concurrent in-memory ring cache for HLS segments (reduces cross-ocean single-connection stalls).
+pub struct SegmentPrefetchCache {
+    entries: RwLock<HashMap<String, CachedSegment>>,
+    in_flight: Mutex<HashMap<String, Arc<Notify>>>,
+    sem: Arc<Semaphore>,
+}
+
+impl SegmentPrefetchCache {
+    pub fn new() -> Self {
+        Self {
+            entries: RwLock::new(HashMap::new()),
+            in_flight: Mutex::new(HashMap::new()),
+            sem: Arc::new(Semaphore::new(SEG_PREFETCH_CONCURRENCY)),
+        }
+    }
+
+    pub async fn get(&self, url: &str) -> Option<(Bytes, String)> {
+        let g = self.entries.read().await;
+        g.get(url).and_then(|e| {
+            if e.stored_at.elapsed() < SEG_CACHE_TTL {
+                Some((e.data.clone(), e.content_type.clone()))
+            } else {
+                None
+            }
+        })
+    }
+
+    pub async fn put(&self, url: String, data: Bytes, content_type: String) {
+        if data.len() > SEG_CACHE_MAX_BYTES {
+            return;
+        }
+        let mut g = self.entries.write().await;
+        g.retain(|_, v| v.stored_at.elapsed() < SEG_CACHE_TTL);
+        while g.len() >= SEG_CACHE_MAX_ENTRIES {
+            let oldest_key = g
+                .iter()
+                .min_by_key(|(_, v)| v.stored_at)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest_key {
+                g.remove(&k);
+            } else {
+                break;
+            }
+        }
+        g.insert(
+            url,
+            CachedSegment {
+                data,
+                content_type,
+                stored_at: Instant::now(),
+            },
+        );
+    }
+
+    pub async fn get_or_await_inflight(
+        &self,
+        url: &str,
+        wait_timeout: Duration,
+    ) -> Option<(Bytes, String)> {
+        if let Some(hit) = self.get(url).await {
+            return Some(hit);
+        }
+        let notify = self
+            .in_flight
+            .lock()
+            .ok()
+            .and_then(|g| g.get(url).cloned());
+        if let Some(n) = notify {
+            let _ = tokio::time::timeout(wait_timeout, n.notified()).await;
+            return self.get(url).await;
+        }
+        None
+    }
+
+    pub fn prefetch_many(self: &Arc<Self>, client: Client, urls: Vec<String>) {
+        for url in urls {
+            let cache = self.clone();
+            let client = client.clone();
+            tokio::spawn(async move {
+                if cache.get(&url).await.is_some() {
+                    return;
+                }
+                let notify = {
+                    let Ok(mut g) = cache.in_flight.lock() else {
+                        return;
+                    };
+                    if g.contains_key(&url) {
+                        return;
+                    }
+                    let n = Arc::new(Notify::new());
+                    g.insert(url.clone(), n.clone());
+                    n
+                };
+
+                let _permit = match cache.sem.clone().acquire_owned().await {
+                    Ok(p) => p,
+                    Err(_) => {
+                        if let Ok(mut g) = cache.in_flight.lock() {
+                            g.remove(&url);
+                        }
+                        notify.notify_waiters();
+                        return;
+                    }
+                };
+
+                if let Ok(resp) = client
+                    .get(&url)
+                    .timeout(Duration::from_secs(10))
+                    .header("Referer", "https://picarto.tv/")
+                    .send()
+                    .await
+                {
+                    if resp.status().is_success() {
+                        let ct = resp
+                            .headers()
+                            .get(reqwest::header::CONTENT_TYPE)
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("video/mp2t")
+                            .to_string();
+                        if let Ok(bytes) = resp.bytes().await {
+                            if !bytes.is_empty() && bytes.len() <= SEG_CACHE_MAX_BYTES {
+                                cache.put(url.clone(), bytes, ct).await;
+                            }
+                        }
+                    }
+                }
+
+                if let Ok(mut g) = cache.in_flight.lock() {
+                    g.remove(&url);
+                }
+                notify.notify_waiters();
+            });
+        }
+    }
 }
 
 /// Rewrite an HLS m3u8 playlist so that every sub-playlist and media segment routes through
@@ -297,7 +688,6 @@ pub fn rewrite_m3u8(base_url: &str, body: &str) -> Result<String> {
             continue;
         }
         if trimmed.starts_with('#') {
-            // Handle URI="..." attributes inside #EXT-X-MAP or #EXT-X-KEY or #EXT-X-MEDIA
             if let Some(rewritten) = rewrite_tag_uri(&base, trimmed) {
                 out.push_str(&rewritten);
             } else {
@@ -346,4 +736,59 @@ fn rewrite_tag_uri(base: &Url, line: &str) -> Option<String> {
         "\"",
         &rest[end + 1..]
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_edge_accepts_known_and_strips_host() {
+        assert_eq!(normalize_edge("auto"), "auto");
+        assert_eq!(normalize_edge("edge1-us-newyork"), "edge1-us-newyork");
+        assert_eq!(normalize_edge("https://edge1-eu-west.picarto.tv/"), "edge1-eu-west");
+        assert_eq!(normalize_edge("unknown-edge"), "auto");
+        assert_eq!(edge_base_url("edge1-us-miami"), "https://edge1-us-miami.picarto.tv");
+    }
+
+    #[test]
+    fn ws_mp4_fallback_converts_scheme() {
+        assert_eq!(
+            ws_mp4_fallback_url("https://edge1-us-newyork.picarto.tv", "golive%2BTest"),
+            "wss://edge1-us-newyork.picarto.tv/stream/golive%2BTest.mp4"
+        );
+    }
+
+    #[test]
+    fn extract_segment_urls_skips_playlists_and_takes_tail() {
+        let m3u8 = "#EXTM3U\n#EXTINF:2.0,\n1.ts\n#EXTINF:2.0,\n2.ts\n#EXTINF:2.0,\n3.ts\n#EXTINF:2.0,\n4.ts\n";
+        let tail = extract_segment_urls("https://edge1-us-losangeles.picarto.tv/stream/hls/a/1_0/index.m3u8", m3u8, 2);
+        assert_eq!(
+            tail,
+            vec![
+                "https://edge1-us-losangeles.picarto.tv/stream/hls/a/1_0/3.ts",
+                "https://edge1-us-losangeles.picarto.tv/stream/hls/a/1_0/4.ts",
+            ]
+        );
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n1_0/index.m3u8\n";
+        assert!(extract_segment_urls("https://edge1-us-losangeles.picarto.tv/stream/hls/a/index.m3u8", master, 3).is_empty());
+    }
+
+    #[tokio::test]
+    async fn segment_prefetch_cache_stores_and_evicts() {
+        let cache = SegmentPrefetchCache::new();
+        for i in 0..10 {
+            cache
+                .put(
+                    format!("https://edge/seg{}.ts", i),
+                    Bytes::from_static(b"tsdata"),
+                    "video/mp2t".to_string(),
+                )
+                .await;
+        }
+        assert!(cache.get("https://edge/seg9.ts").await.is_some());
+        assert!(cache.get("https://edge/seg0.ts").await.is_none());
+        let len = cache.entries.read().await.len();
+        assert_eq!(len, SEG_CACHE_MAX_ENTRIES);
+    }
 }

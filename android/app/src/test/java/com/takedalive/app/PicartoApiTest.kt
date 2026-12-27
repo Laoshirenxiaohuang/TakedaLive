@@ -79,4 +79,13 @@ class PicartoApiTest {
         assertEquals("2026-12-13 09:17:44", merged.lastLive)
         assertEquals("https://picarto.tv/thumb.jpg", merged.thumbnail)
     }
+
+    @Test
+    fun edgeNormalizationAndDefaults() {
+        assertEquals("auto", PicartoApi.normalizeEdge("auto"))
+        assertEquals("edge1-us-newyork", PicartoApi.normalizeEdge("edge1-us-newyork"))
+        assertEquals("edge1-eu-west", PicartoApi.normalizeEdge("https://edge1-eu-west.picarto.tv/"))
+        assertEquals("auto", PicartoApi.normalizeEdge("bad-edge"))
+        assertEquals("https://edge1-us-miami.picarto.tv", PicartoApi.edgeBaseUrl("edge1-us-miami"))
+    }
 }

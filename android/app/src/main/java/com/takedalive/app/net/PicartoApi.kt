@@ -1,6 +1,9 @@
 package com.takedalive.app.net
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
@@ -8,6 +11,13 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+data class EdgeProbeResult(
+    val edge: String,
+    val ok: Boolean,
+    val latencyMs: Long?
+)
 
 data class PicartoStatus(
     val channel: String,
@@ -25,17 +35,73 @@ data class PicartoStatus(
     val streamName: String?,
     val edgeOrigin: String?,
     val videoInfo: String?,
-    val checkedAt: String
+    val checkedAt: String,
+    val edgeLatencyMs: Long? = null
 )
 
 object PicartoApi {
+    const val EDGE_AUTO = "auto"
+    val KNOWN_EDGES = listOf(
+        "edge1-us-losangeles",
+        "edge1-us-newyork",
+        "edge1-us-miami",
+        "edge1-us-dallas",
+        "edge1-eu-west"
+    )
+    private const val EDGE_CACHE_TTL_MS = 5 * 60 * 1000L
+    private val edgeCache = ConcurrentHashMap<String, Triple<String, Long, Long>>()
+
+    fun clearEdgeCache() {
+        edgeCache.clear()
+    }
+
+    fun normalizeEdge(raw: String): String {
+        var s = raw.trim().lowercase(Locale.US)
+        if (s.startsWith("https://")) s = s.removePrefix("https://")
+        else if (s.startsWith("http://")) s = s.removePrefix("http://")
+        s = s.substringBefore("/")
+        s = s.removeSuffix(".picarto.tv")
+        return if (KNOWN_EDGES.contains(s)) s else EDGE_AUTO
+    }
+
+    fun edgeBaseUrl(edge: String): String = "https://$edge.picarto.tv"
+
     private fun nowHms(): String =
         SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
 
     private fun encodeUrl(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-    suspend fun fetchStatus(rawChannel: String): PicartoStatus = withContext(Dispatchers.IO) {
+    private fun fetchMistJson(edgeBase: String, streamName: String): Pair<String, Long>? = runCatching {
+        val url = "${edgeBase.trimEnd('/')}/stream/json_$streamName.js"
+        val start = System.currentTimeMillis()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", HttpClients.DESKTOP_UA)
+            .header("Referer", "https://picarto.tv/")
+            .build()
+        HttpClients.probe.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string().orEmpty()
+            val sources = JSONObject(body).optJSONArray("source")
+            if (sources == null || sources.length() == 0) return null
+            body to (System.currentTimeMillis() - start)
+        }
+    }.getOrNull()
+
+    suspend fun probeEdges(streamName: String): List<EdgeProbeResult> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            KNOWN_EDGES.map { edge ->
+                async {
+                    val res = fetchMistJson(edgeBaseUrl(edge), streamName)
+                    if (res != null) EdgeProbeResult(edge, true, res.second)
+                    else EdgeProbeResult(edge, false, null)
+                }
+            }.awaitAll().sortedWith(compareBy<EdgeProbeResult> { if (it.ok) 0 else 1 }.thenBy { it.latencyMs ?: Long.MAX_VALUE })
+        }
+    }
+
+    suspend fun fetchStatus(rawChannel: String, preferredEdge: String = EDGE_AUTO): PicartoStatus = withContext(Dispatchers.IO) {
         val channel = rawChannel.trim()
         val checkedAt = nowHms()
         var status = PicartoStatus(
@@ -91,31 +157,73 @@ object PicartoApi {
             }
         }
 
-        // 3) Resolve MistServer stream sources when online
+        // 3) Resolve MistServer stream sources when online (with multi-edge auto selection)
         if (status.online || status.streaming) {
-            val lb = lbBase ?: "https://edge1-us-losangeles.picarto.tv"
+            val defaultLb = lbBase ?: "https://edge1-us-losangeles.picarto.tv"
             val streamName = status.streamName ?: "golive+${status.channel}"
-            val jsonUrl = "$lb/stream/json_$streamName.js"
-            runCatching {
-                val req = Request.Builder()
-                    .url(jsonUrl)
-                    .header("User-Agent", HttpClients.DESKTOP_UA)
-                    .header("Referer", "https://picarto.tv/")
-                    .build()
-                HttpClients.shared.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val body = resp.body?.string().orEmpty()
-                        status = mergeMistJson(status, body)
+            val pref = normalizeEdge(preferredEdge)
+            val chKey = status.channel.lowercase(Locale.US)
+            var chosenBase = defaultLb
+            var chosenBody: String? = null
+
+            if (pref != EDGE_AUTO) {
+                val pBase = edgeBaseUrl(pref)
+                val res = fetchMistJson(pBase, streamName)
+                if (res != null) {
+                    chosenBase = pBase
+                    chosenBody = res.first
+                    status = status.copy(edgeOrigin = pref, edgeLatencyMs = res.second)
+                } else {
+                    fetchMistJson(defaultLb, streamName)?.let {
+                        chosenBody = it.first
+                        status = status.copy(edgeLatencyMs = it.second)
+                    }
+                }
+            } else {
+                val now = System.currentTimeMillis()
+                val cached = edgeCache[chKey]?.takeIf { now - it.third < EDGE_CACHE_TTL_MS }
+                if (cached != null) {
+                    val cBase = edgeBaseUrl(cached.first)
+                    fetchMistJson(cBase, streamName)?.let {
+                        chosenBase = cBase
+                        chosenBody = it.first
+                        status = status.copy(edgeOrigin = cached.first, edgeLatencyMs = it.second)
+                        edgeCache[chKey] = Triple(cached.first, it.second, now)
+                    }
+                }
+                if (chosenBody == null) {
+                    val best = coroutineScope {
+                        KNOWN_EDGES.map { edge ->
+                            async {
+                                val base = edgeBaseUrl(edge)
+                                fetchMistJson(base, streamName)?.let { (b, ms) -> Triple(edge, b, ms) }
+                            }
+                        }.awaitAll().filterNotNull().minByOrNull { it.third }
+                    }
+                    if (best != null) {
+                        chosenBase = edgeBaseUrl(best.first)
+                        chosenBody = best.second
+                        status = status.copy(edgeOrigin = best.first, edgeLatencyMs = best.third)
+                        edgeCache[chKey] = Triple(best.first, best.third, System.currentTimeMillis())
+                    } else {
+                        fetchMistJson(defaultLb, streamName)?.let {
+                            chosenBody = it.first
+                            status = status.copy(edgeLatencyMs = it.second)
+                        }
                     }
                 }
             }
 
+            chosenBody?.let {
+                status = mergeMistJson(status, it)
+            }
+
             val encodedName = encodeUrl(streamName)
             if (status.hlsUrl.isNullOrBlank()) {
-                status = status.copy(hlsUrl = "$lb/stream/hls/$encodedName/index.m3u8")
+                status = status.copy(hlsUrl = "$chosenBase/stream/hls/$encodedName/index.m3u8")
             }
             if (status.mp4Url.isNullOrBlank()) {
-                status = status.copy(mp4Url = "$lb/stream/$encodedName.mp4")
+                status = status.copy(mp4Url = "$chosenBase/stream/$encodedName.mp4")
             }
         }
 
