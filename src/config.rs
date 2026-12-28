@@ -64,6 +64,14 @@ pub struct ChannelBookmark {
     pub fc2_room_id: String,
 }
 
+pub fn normalize_close_action(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "tray" => "tray".to_string(),
+        "quit" => "quit".to_string(),
+        _ => "ask".to_string(),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub listen_addr: String,
@@ -75,6 +83,7 @@ pub struct AppConfig {
     pub chat_logs_dir: PathBuf,
     pub auto_record_on_live: bool,
     pub close_to_tray: bool,
+    pub close_action: String,
     pub notify_on_live: bool,
     pub always_on_top: bool,
     pub auto_save_chat: bool,
@@ -102,6 +111,8 @@ struct PersistedConfig {
     fc2_room_id: String,
     auto_record_on_live: bool,
     close_to_tray: bool,
+    #[serde(default)]
+    close_action: Option<String>,
     notify_on_live: bool,
     always_on_top: bool,
     auto_save_chat: bool,
@@ -130,6 +141,7 @@ impl Default for PersistedConfig {
             fc2_room_id: "63167738".to_string(),
             auto_record_on_live: false,
             close_to_tray: true,
+            close_action: None,
             notify_on_live: true,
             always_on_top: false,
             auto_save_chat: true,
@@ -167,7 +179,8 @@ impl Default for AppConfig {
             snapshots_dir: base_dir.join("snapshots"),
             chat_logs_dir: base_dir.join("chat_logs"),
             auto_record_on_live: false,
-            close_to_tray: true,
+            close_to_tray: false,
+            close_action: "ask".to_string(),
             notify_on_live: true,
             always_on_top: false,
             auto_save_chat: true,
@@ -211,7 +224,12 @@ impl AppConfig {
                             cfg.fc2_room_id = p.fc2_room_id.trim().to_string();
                         }
                         cfg.auto_record_on_live = p.auto_record_on_live;
-                        cfg.close_to_tray = p.close_to_tray;
+                        cfg.close_action = p
+                            .close_action
+                            .as_deref()
+                            .map(normalize_close_action)
+                            .unwrap_or_else(|| "ask".to_string());
+                        cfg.close_to_tray = cfg.close_action == "tray";
                         cfg.notify_on_live = p.notify_on_live;
                         cfg.always_on_top = p.always_on_top;
                         cfg.auto_save_chat = p.auto_save_chat;
@@ -293,7 +311,8 @@ impl AppConfig {
             fc2_domain: self.fc2_domain.clone(),
             fc2_room_id: self.fc2_room_id.clone(),
             auto_record_on_live: self.auto_record_on_live,
-            close_to_tray: self.close_to_tray,
+            close_to_tray: self.close_action == "tray",
+            close_action: Some(normalize_close_action(&self.close_action)),
             notify_on_live: self.notify_on_live,
             always_on_top: self.always_on_top,
             auto_save_chat: self.auto_save_chat,
@@ -365,6 +384,7 @@ mod tests {
         cfg.picarto_channel = "CustomArtist".into();
         cfg.fc2_room_id = "12345678".into();
         cfg.auto_record_on_live = true;
+        cfg.close_action = "quit".into();
         cfg.close_to_tray = false;
         cfg.notify_on_live = false;
         cfg.always_on_top = true;
@@ -396,6 +416,7 @@ mod tests {
         assert_eq!(loaded.picarto_channel, "CustomArtist");
         assert_eq!(loaded.fc2_room_id, "12345678");
         assert!(loaded.auto_record_on_live);
+        assert_eq!(loaded.close_action, "quit");
         assert!(!loaded.close_to_tray);
         assert!(!loaded.notify_on_live);
         assert!(loaded.always_on_top);
@@ -442,6 +463,10 @@ mod tests {
         assert_eq!(loaded.translate_api_url, crate::translator::DEFAULT_TRANSLATE_URL);
         assert_eq!(loaded.translate_model, crate::translator::DEFAULT_TRANSLATE_MODEL);
         assert!(loaded.translate_api_key.is_empty());
+        assert_eq!(loaded.close_action, "ask");
+        assert_eq!(normalize_close_action("TRAY"), "tray");
+        assert_eq!(normalize_close_action("quit"), "quit");
+        assert_eq!(normalize_close_action("unknown"), "ask");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

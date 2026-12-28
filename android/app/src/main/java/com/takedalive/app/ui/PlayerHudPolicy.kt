@@ -36,4 +36,10 @@ object PlayerHudPolicy {
         isFullscreenOrLandscape: Boolean,
         inPip: Boolean
     ): Boolean = hasAlert && !dismissed && !isFullscreenOrLandscape && !inPip
+
+    fun shouldAutoExitFullscreenOnOffline(
+        isFullscreenOrLandscape: Boolean,
+        inPip: Boolean,
+        isLive: Boolean
+    ): Boolean = !isLive && isFullscreenOrLandscape && !inPip
 }

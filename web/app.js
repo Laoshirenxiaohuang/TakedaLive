@@ -44,6 +44,7 @@ const LUCIDE_ICONS = {
   "smile": '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>',
   "sparkles": '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
   "square": '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+  "terminal": '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
   "star": '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   "trash-2": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
@@ -931,6 +932,7 @@ async function bootstrap() {
     } else if (e.key === 'Escape') {
       closeLightbox();
       closeChatLogModal();
+      closeConfirmModal();
       closeCanvasPopover();
       closeBookmarkPopover();
     } else if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && currentView === 'live') {
@@ -1005,7 +1007,8 @@ async function bootstrap() {
     const autoRec = !!data.config.auto_record_on_live;
     const chkAutoRecS = document.getElementById('chkAutoRecordSettings');
     if (chkAutoRecS) chkAutoRecS.checked = autoRec;
-    document.getElementById('chkCloseToTray').checked = data.config.close_to_tray !== false;
+    const closeSel = document.getElementById('closeActionSelect');
+    if (closeSel) closeSel.value = data.config.close_action || 'ask';
     document.getElementById('chkNotifyOnLive').checked = data.config.notify_on_live !== false;
     const autoSaveChat = data.config.auto_save_chat !== false;
     document.getElementById('chkAutoSaveChatDrawer').checked = autoSaveChat;
@@ -2228,7 +2231,7 @@ async function applyUpdate() {
 async function saveSettings() {
   const payload = {
     auto_record_on_live: !!document.getElementById('chkAutoRecordSettings')?.checked,
-    close_to_tray: document.getElementById('chkCloseToTray').checked,
+    close_action: document.getElementById('closeActionSelect')?.value || 'ask',
     notify_on_live: document.getElementById('chkNotifyOnLive').checked,
     always_on_top: alwaysOnTopState,
     auto_save_chat: document.getElementById('chkAutoSaveChatSettings').checked,
@@ -2414,6 +2417,62 @@ async function previewChatLog(fileName) {
 
 function closeChatLogModal() {
   document.getElementById('chatLogModal').classList.remove('show');
+}
+
+function openCloseConfirmModal(info) {
+  const modal = document.getElementById('closeConfirmModal');
+  if (!modal) return;
+  const warn = document.getElementById('closeActiveWarn');
+  const btnTray = document.getElementById('btnCloseTray');
+  const chkRem = document.getElementById('chkRememberClose');
+  const isRec = !!(info && info.is_recording);
+  const isComp = !!(info && info.is_compressing);
+  if (warn) {
+    if (isRec && isComp) {
+      warn.textContent = t('close.activeWarnBoth');
+      warn.style.display = 'block';
+    } else if (isRec) {
+      warn.textContent = t('close.activeWarnRec');
+      warn.style.display = 'block';
+    } else if (isComp) {
+      warn.textContent = t('close.activeWarnComp');
+      warn.style.display = 'block';
+    } else {
+      warn.style.display = 'none';
+    }
+  }
+  if (btnTray) btnTray.style.display = (info && info.has_tray === false) ? 'none' : 'inline-flex';
+  if (chkRem) chkRem.checked = false;
+  modal.classList.add('show');
+}
+
+function closeConfirmModal() {
+  const modal = document.getElementById('closeConfirmModal');
+  if (modal) modal.classList.remove('show');
+}
+
+async function submitCloseDecision(action) {
+  const remember = !!document.getElementById('chkRememberClose')?.checked;
+  closeConfirmModal();
+  if (remember) {
+    const sel = document.getElementById('closeActionSelect');
+    if (sel) sel.value = action;
+  }
+  await fetch('/api/app/close-decision', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, remember })
+  }).catch(() => {});
+}
+
+async function switchToCliMode() {
+  const isRec = !!(lastRecorder && lastRecorder.is_recording);
+  const isComp = !!(lastCompression && lastCompression.status === 'running');
+  if (isRec || isComp) {
+    if (!confirm(t('cli.confirmActive'))) return;
+  }
+  toast(t('cli.switching'));
+  await fetch('/api/app/switch-cli', { method: 'POST' }).catch(() => {});
 }
 
 async function copyChatLogPreview() {
@@ -3388,6 +3447,7 @@ function connectWs() {
       else if (msg.type === 'chat_message') appendChatMessage(msg.data);
       else if (msg.type === 'window_state' && msg.data) renderAlwaysOnTop(!!msg.data.always_on_top);
       else if (msg.type === 'update_state' && msg.data) renderUpdateState(msg.data);
+      else if (msg.type === 'close_requested' && msg.data) openCloseConfirmModal(msg.data);
       else if (msg.type === 'live_alert' && msg.data) toast(t('toast.liveAlert', { channel: msg.data.channel || '' }));
     } catch (_) {}
   };

@@ -36,6 +36,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
@@ -164,6 +165,12 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
     private var isInPipUi = false
     private var hudAnimGen = 0
     private fun isPipActive(): Boolean = isInPictureInPictureMode || isInPipUi
+    private val unlockOrientationRunnable = Runnable {
+        if (!isLandscapeUi && !isFullscreen) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     private fun isLiveNow(): Boolean =
         currentPicarto?.let { it.online || it.streaming } == true &&
             binding.offlineOverlay.visibility != View.VISIBLE
@@ -529,6 +536,22 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         }
         binding.btnHudPip.setOnClickListener { enterPipMode() }
         binding.btnHudFullscreen.setOnClickListener { toggleFullscreen() }
+        binding.btnOfflineExitFs.setOnClickListener { exitFullscreen() }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (landscapeChatOpen) {
+                    landscapeChatOpen = false
+                    updateLandscapeChatVisibility()
+                } else if (isLandscapeUi || isFullscreen) {
+                    exitFullscreen()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
 
         // Chat
         val lm = LinearLayoutManager(this).apply { stackFromEnd = true }
@@ -1552,6 +1575,14 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
             } else {
                 getString(R.string.offline_auto_wait)
             }
+            if (PlayerHudPolicy.shouldAutoExitFullscreenOnOffline(
+                    isFullscreenOrLandscape = isLandscapeUi || isFullscreen,
+                    inPip = isPipActive(),
+                    isLive = false
+                )
+            ) {
+                exitFullscreen()
+            }
         }
     }
 
@@ -1733,15 +1764,26 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         renderUpdateBanner(AppUpdater.state.value)
     }
 
+    private fun exitFullscreen() {
+        mainHandler.removeCallbacks(unlockOrientationRunnable)
+        isFullscreen = false
+        isPlayerLocked = false
+        landscapeChatOpen = false
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        updateLayoutForOrientation(Configuration.ORIENTATION_PORTRAIT)
+        mainHandler.postDelayed(unlockOrientationRunnable, 1200L)
+    }
+
     private fun toggleFullscreen() {
         val entering = !isLandscapeUi
-        isFullscreen = entering
-        requestedOrientation = if (entering) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (entering) {
+            mainHandler.removeCallbacks(unlockOrientationRunnable)
+            isFullscreen = true
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            updateLayoutForOrientation(Configuration.ORIENTATION_LANDSCAPE)
         } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            exitFullscreen()
         }
-        updateLayoutForOrientation(if (entering) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1775,6 +1817,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         binding.btnHudChat.visibility = if (land) View.VISIBLE else View.GONE
         binding.btnHudCanvas.visibility = if (land) View.VISIBLE else View.GONE
         binding.btnHudLock.visibility = if (land) View.VISIBLE else View.GONE
+        binding.btnOfflineExitFs.visibility = if (land) View.VISIBLE else View.GONE
         if (!land) {
             isPlayerLocked = false
             landscapeChatOpen = false
@@ -1992,6 +2035,7 @@ class MainActivity : AppCompatActivity(), SettingsHost, VaultHost {
         mainHandler.removeCallbacks(osdHideRunnable)
         mainHandler.removeCallbacks(hudAutoHideRunnable)
         mainHandler.removeCallbacks(bufferingWatchdogRunnable)
+        mainHandler.removeCallbacks(unlockOrientationRunnable)
         fgPollJob?.cancel()
         runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
         HostChimePlayer.release()

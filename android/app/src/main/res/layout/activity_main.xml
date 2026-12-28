@@ -571,6 +571,23 @@
                             app:iconSize="13dp"
                             app:iconTint="@color/text_secondary"
                             app:strokeColor="@color/border" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOfflineExitFs"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
+                            android:layout_marginStart="8dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:text="@string/action_exit_fullscreen"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp"
+                            android:visibility="gone"
+                            app:strokeColor="@color/border" />
                     </LinearLayout>
                 </LinearLayout>
             </FrameLayout>

@@ -2278,6 +2278,68 @@ a {
   border-color: rgba(239, 68, 68, 0.55);
   background: rgba(127, 29, 29, 0.55);
 }
+
+/* Close Confirmation Dialog */
+.confirm-modal-card {
+  width: min(440px, 92vw);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-lg, 14px);
+  box-shadow: var(--shadow-lg, 0 18px 48px rgba(0, 0, 0, 0.28));
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.confirm-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.confirm-modal-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.confirm-modal-warn {
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #b45309;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+[data-theme="dark"] .confirm-modal-warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+.confirm-modal-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.confirm-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.btn-danger-outline {
+  color: var(--rec-ink, #dc2626);
+  border-color: rgba(220, 38, 38, 0.38);
+}
+.btn-danger-outline:hover {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.65);
+}
 .btn.is-keyonly-active {
   background: rgba(245, 158, 11, 0.16);
   border-color: rgba(245, 158, 11, 0.55);

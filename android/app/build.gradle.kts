@@ -28,8 +28,8 @@ android {
         applicationId = "com.takedalive.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.5.3"
+        versionCode = 14
+        versionName = "1.6.0"
 
         resourceConfigurations += listOf("en", "zh")
     }

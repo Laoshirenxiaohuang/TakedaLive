@@ -34,6 +34,9 @@
     </nav>
 
     <div class="rail-footer">
+      <button id="railBtnCli" type="button" class="rail-btn" onclick="switchToCliMode()" data-i18n-title="nav.cliMode" title="切换到轻量纯录制 CLI 模式（零 WebView2 占用）">
+        <i data-lucide="terminal"></i>
+      </button>
       <button id="railBtnMini" type="button" class="rail-btn" onclick="toggleMiniMode()" data-i18n-title="nav.miniMode" title="迷你挂机小窗 (Alt+M)">
         <i data-lucide="minimize"></i>
       </button>
@@ -607,13 +610,14 @@
           </div>
           <div class="toggle-row">
             <div>
-              <div class="toggle-info-title" data-i18n="tray.closeToTray">关闭窗口时最小化到系统托盘后台蹲播</div>
-              <div class="toggle-info-desc" data-i18n="tray.closeToTrayDesc">关闭按钮隐藏到右下角托盘继续检测开播，右键托盘可彻底退出</div>
+              <div class="toggle-info-title" data-i18n="tray.closeAction">关闭窗口时的默认行为</div>
+              <div class="toggle-info-desc" data-i18n="tray.closeActionDesc">默认每次点击关闭按钮时询问是后台蹲播还是彻底退出，也可在此直接固定</div>
             </div>
-            <label class="rx-switch">
-              <input type="checkbox" id="chkCloseToTray" checked onchange="saveSettings()">
-              <span class="rx-track"><span class="rx-thumb"></span></span>
-            </label>
+            <select id="closeActionSelect" class="form-select" style="width:auto;min-width:176px;" onchange="saveSettings()">
+              <option value="ask" data-i18n="tray.closeAsk">每次关闭时询问</option>
+              <option value="tray" data-i18n="tray.closeTray">最小化到系统托盘</option>
+              <option value="quit" data-i18n="tray.closeQuit">完全退出软件</option>
+            </select>
           </div>
           <div class="toggle-row">
             <div>
@@ -1016,6 +1020,23 @@
       </div>
     </div>
     <pre id="chatLogPre" class="chatlog-pre mono"></pre>
+  </div>
+</div>
+
+<div id="closeConfirmModal" class="lightbox-backdrop" onclick="if(event.target===this)closeConfirmModal()">
+  <div class="confirm-modal-card" role="dialog" aria-modal="true" aria-labelledby="closeConfirmTitle">
+    <h3 id="closeConfirmTitle" class="confirm-modal-title" data-i18n="close.title">关闭 TakedaLive</h3>
+    <p class="confirm-modal-desc" data-i18n="close.desc">请选择点击关闭按钮后的操作：继续在系统托盘后台蹲播，还是完全退出软件。</p>
+    <div id="closeActiveWarn" class="confirm-modal-warn" style="display:none;"></div>
+    <label class="confirm-modal-check">
+      <input type="checkbox" id="chkRememberClose">
+      <span data-i18n="close.remember">记住我的选择（可在设置中修改）</span>
+    </label>
+    <div class="confirm-modal-actions">
+      <button type="button" class="btn btn-sm btn-pill" onclick="closeConfirmModal()" data-i18n="common.cancel">取消</button>
+      <button id="btnCloseQuit" type="button" class="btn btn-sm btn-pill btn-danger-outline" onclick="submitCloseDecision('quit')" data-i18n="close.quitNow">完全退出</button>
+      <button id="btnCloseTray" type="button" class="btn btn-sm btn-pill btn-primary" onclick="submitCloseDecision('tray')" data-i18n="close.toTray">缩到后台</button>
+    </div>
   </div>
 </div>
 

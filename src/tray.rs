@@ -421,31 +421,44 @@ impl Drop for SingleInstanceGuard {
     }
 }
 
-/// Ensures only one GUI instance of TakedaLive runs per user session.
-/// If an instance is already running, notifies its tray window to show itself and returns None.
-pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+/// Ensures only one instance of TakedaLive runs per user session.
+/// If `max_wait_ms > 0`, polls until an exiting instance releases the mutex before giving up.
+pub fn acquire_single_instance_with_wait(max_wait_ms: u64) -> Option<SingleInstanceGuard> {
     #[cfg(windows)]
     unsafe {
         let name = to_wide_null("Local\\TakedaLive_SingleInstance_v1");
-        let h = win::CreateMutexW(null_mut(), 0, name.as_ptr());
-        if h.is_null() {
-            return Some(SingleInstanceGuard { handle: 0 });
-        }
-        if win::GetLastError() == win::ERROR_ALREADY_EXISTS {
-            win::CloseHandle(h);
-            let cls = to_wide_null("TakedaLiveTrayClass");
-            let existing = win::FindWindowW(cls.as_ptr(), null());
-            if !existing.is_null() {
-                win::PostMessageW(existing, win::WM_TRAY_SHOW_EXISTING, 0, 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(max_wait_ms);
+        loop {
+            let h = win::CreateMutexW(null_mut(), 0, name.as_ptr());
+            if h.is_null() {
+                return Some(SingleInstanceGuard { handle: 0 });
             }
-            return None;
+            if win::GetLastError() != win::ERROR_ALREADY_EXISTS {
+                return Some(SingleInstanceGuard { handle: h as isize });
+            }
+            win::CloseHandle(h);
+            if std::time::Instant::now() >= deadline {
+                let cls = to_wide_null("TakedaLiveTrayClass");
+                let existing = win::FindWindowW(cls.as_ptr(), null());
+                if !existing.is_null() {
+                    win::PostMessageW(existing, win::WM_TRAY_SHOW_EXISTING, 0, 0);
+                }
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        Some(SingleInstanceGuard { handle: h as isize })
     }
     #[cfg(not(windows))]
     {
+        let _ = max_wait_ms;
         Some(SingleInstanceGuard {})
     }
+}
+
+/// Ensures only one GUI instance of TakedaLive runs per user session.
+/// If an instance is already running, notifies its tray window to show itself and returns None.
+pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+    acquire_single_instance_with_wait(0)
 }
 
 pub struct TrayHandle {

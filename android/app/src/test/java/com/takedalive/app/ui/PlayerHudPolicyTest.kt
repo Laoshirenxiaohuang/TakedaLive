@@ -136,4 +136,12 @@ class PlayerHudPolicyTest {
         assertFalse(PlayerHudPolicy.shouldShowUpdateBanner(hasAlert = true, dismissed = true, isFullscreenOrLandscape = false, inPip = false))
         assertFalse(PlayerHudPolicy.shouldShowUpdateBanner(hasAlert = false, dismissed = false, isFullscreenOrLandscape = false, inPip = false))
     }
+
+    @Test
+    fun autoExitFullscreenWhenOfflineOutsidePip() {
+        assertTrue(PlayerHudPolicy.shouldAutoExitFullscreenOnOffline(isFullscreenOrLandscape = true, inPip = false, isLive = false))
+        assertFalse(PlayerHudPolicy.shouldAutoExitFullscreenOnOffline(isFullscreenOrLandscape = true, inPip = true, isLive = false))
+        assertFalse(PlayerHudPolicy.shouldAutoExitFullscreenOnOffline(isFullscreenOrLandscape = true, inPip = false, isLive = true))
+        assertFalse(PlayerHudPolicy.shouldAutoExitFullscreenOnOffline(isFullscreenOrLandscape = false, inPip = false, isLive = false))
+    }
 }

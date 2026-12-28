@@ -3,6 +3,7 @@
 #[macro_use]
 mod util;
 
+mod cli;
 mod config;
 mod fc2_chat;
 mod hardware;
@@ -69,6 +70,7 @@ enum UserEvent {
     SetAlwaysOnTop(bool),
     ToggleAlwaysOnTop,
     CheckLiveNow,
+    SwitchToCli,
     Quit,
 }
 
@@ -169,9 +171,16 @@ struct CompressFileReq {
 }
 
 #[derive(Deserialize)]
+struct CloseDecisionReq {
+    action: String,
+    remember: Option<bool>,
+}
+
+#[derive(Deserialize)]
 struct UpdateSettingsReq {
     auto_record_on_live: Option<bool>,
     close_to_tray: Option<bool>,
+    close_action: Option<String>,
     notify_on_live: Option<bool>,
     always_on_top: Option<bool>,
     auto_save_chat: Option<bool>,
@@ -201,9 +210,17 @@ fn err_resp(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(ApiError { error: msg.into() })).into_response()
 }
 
-fn parse_cli_args(base_dir: &Path) -> (AppConfig, bool) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunMode {
+    Gui,
+    Headless,
+    Cli,
+}
+
+fn parse_cli_args(base_dir: &Path) -> (AppConfig, RunMode, bool) {
     let mut cfg = AppConfig::load_from_dir(base_dir);
-    let mut headless = false;
+    let mut mode = RunMode::Gui;
+    let mut wait_mutex = false;
     let mut explicit_addr = false;
     let args: Vec<String> = std::env::args().collect();
     let mut i = 1;
@@ -236,7 +253,15 @@ fn parse_cli_args(base_dir: &Path) -> (AppConfig, bool) {
                 i += 1;
             }
             "--headless" => {
-                headless = true;
+                mode = RunMode::Headless;
+                i += 1;
+            }
+            "--cli" => {
+                mode = RunMode::Cli;
+                i += 1;
+            }
+            "--wait-mutex" => {
+                wait_mutex = true;
                 i += 1;
             }
             "--no-open" => {
@@ -247,10 +272,10 @@ fn parse_cli_args(base_dir: &Path) -> (AppConfig, bool) {
             }
         }
     }
-    if !headless && !explicit_addr {
+    if mode == RunMode::Gui && !explicit_addr {
         cfg.listen_addr = "127.0.0.1:0".to_string();
     }
-    (cfg, headless)
+    (cfg, mode, wait_mutex)
 }
 
 fn resolve_app_dir() -> PathBuf {
@@ -473,6 +498,8 @@ async fn run_backend(
         .route("/api/window/always-on-top", post(api_set_always_on_top))
         .route("/api/notify/test", post(api_notify_test))
         .route("/api/app/quit", post(api_app_quit))
+        .route("/api/app/close-decision", post(api_app_close_decision))
+        .route("/api/app/switch-cli", post(api_app_switch_cli))
         .route("/api/update/status", get(api_update_status))
         .route("/api/update/check", post(api_update_check))
         .route("/api/update/download", post(api_update_download))
@@ -506,24 +533,34 @@ async fn run_backend(
 
 fn main() -> anyhow::Result<()> {
     let base_dir = resolve_app_dir();
-    util::init_logging(&base_dir, std::env::args().any(|a| a == "--headless"));
-    let (cfg, headless) = parse_cli_args(&base_dir);
+    let is_headless_arg = std::env::args().any(|a| a == "--headless");
+    let is_cli_arg = std::env::args().any(|a| a == "--cli");
+    if is_cli_arg {
+        let _ = cli::attach_or_alloc_console();
+    }
+    util::init_logging(&base_dir, is_headless_arg);
+    let (cfg, mode, wait_mutex) = parse_cli_args(&base_dir);
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
 
-    if headless {
+    if mode == RunMode::Headless {
         return rt.block_on(run_backend(cfg, None, None, None));
     }
 
-    let _single_guard = match tray::acquire_single_instance() {
-        Some(g) => g,
+    let wait_ms = if wait_mutex { 5000 } else { 0 };
+    let mut single_guard = match tray::acquire_single_instance_with_wait(wait_ms) {
+        Some(g) => Some(g),
         None => {
             log_info!("Another TakedaLive instance is already running; brought it to foreground.");
             return Ok(());
         }
     };
+
+    if mode == RunMode::Cli {
+        return rt.block_on(cli::run_cli_mode(cfg, base_dir, single_guard.take()));
+    }
 
     let initial_always_on_top = cfg.always_on_top;
 
@@ -614,11 +651,18 @@ fn main() -> anyhow::Result<()> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                let (close_to_tray, is_en) = rt_handle.block_on(async {
+                let (close_action, is_en, is_rec, is_comp) = rt_handle.block_on(async {
                     let cfg = app_state.config.read().await;
-                    (cfg.close_to_tray, cfg.ui_lang.eq_ignore_ascii_case("en"))
+                    let rec = app_state.media.recorder_state.read().await.is_recording;
+                    let comp = app_state.media.is_compressing().await;
+                    (
+                        config::normalize_close_action(&cfg.close_action),
+                        cfg.ui_lang.eq_ignore_ascii_case("en"),
+                        rec,
+                        comp,
+                    )
                 });
-                if tray.is_some() && close_to_tray {
+                if close_action == "tray" && tray.is_some() {
                     window.set_visible(false);
                     window_visible.store(false, Ordering::Relaxed);
                     if !notified_tray_once.swap(true, Ordering::Relaxed) {
@@ -636,7 +680,7 @@ fn main() -> anyhow::Result<()> {
                             }
                         }
                     }
-                } else {
+                } else if close_action == "quit" || tray.is_none() {
                     rt_handle.block_on(async {
                         if app_state.media.recorder_state.read().await.is_recording {
                             let _ = app_state.media.stop_recording().await;
@@ -648,6 +692,19 @@ fn main() -> anyhow::Result<()> {
                         t.shutdown();
                     }
                     *control_flow = ControlFlow::Exit;
+                } else {
+                    window.set_minimized(false);
+                    window.set_visible(true);
+                    window.set_focus();
+                    window_visible.store(true, Ordering::Relaxed);
+                    let _ = app_state.event_tx.send(serde_json::json!({
+                        "type": "close_requested",
+                        "data": {
+                            "is_recording": is_rec,
+                            "is_compressing": is_comp,
+                            "has_tray": tray.is_some()
+                        }
+                    }));
                 }
             }
             Event::UserEvent(ev) => match ev {
@@ -727,6 +784,32 @@ fn main() -> anyhow::Result<()> {
                             }));
                         }
                     });
+                }
+                UserEvent::SwitchToCli => {
+                    rt_handle.block_on(async {
+                        if app_state.media.recorder_state.read().await.is_recording {
+                            let _ = app_state.media.stop_recording().await;
+                        }
+                        app_state.media.clear_compression_queue().await;
+                        let _ = app_state.media.cancel_compression(None).await;
+                    });
+                    if let Some(ref t) = tray {
+                        t.shutdown();
+                    }
+                    drop(single_guard.take());
+                    if let Ok(exe) = std::env::current_exe() {
+                        let mut cmd = std::process::Command::new(exe);
+                        cmd.args(["--cli", "--wait-mutex"]);
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            cmd.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+                        }
+                        if let Err(e) = cmd.spawn() {
+                            log_error!("Failed to launch CLI mode: {}", e);
+                        }
+                    }
+                    *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::Quit => {
                     rt_handle.block_on(async {
@@ -1426,8 +1509,13 @@ async fn api_update_settings(
     if let Some(ar) = req.auto_record_on_live {
         cfg.auto_record_on_live = ar;
     }
-    if let Some(ct) = req.close_to_tray {
+    if let Some(ca) = req.close_action {
+        let norm = config::normalize_close_action(&ca);
+        cfg.close_action = norm.clone();
+        cfg.close_to_tray = norm == "tray";
+    } else if let Some(ct) = req.close_to_tray {
         cfg.close_to_tray = ct;
+        cfg.close_action = if ct { "tray".to_string() } else { "quit".to_string() };
     }
     if let Some(nl) = req.notify_on_live {
         cfg.notify_on_live = nl;
@@ -1747,6 +1835,45 @@ async fn api_notify_test(State(state): State<Arc<AppState>>) -> Response {
 async fn api_app_quit(State(state): State<Arc<AppState>>) -> Response {
     if let Some(ref proxy) = state.ui_proxy {
         let _ = proxy.send_event(UserEvent::Quit);
+        Json(serde_json::json!({ "ok": true })).into_response()
+    } else {
+        err_resp(StatusCode::BAD_REQUEST, "NO_GUI")
+    }
+}
+
+async fn api_app_close_decision(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<CloseDecisionReq>,
+) -> Response {
+    let act = if req.action.eq_ignore_ascii_case("tray") {
+        "tray"
+    } else {
+        "quit"
+    };
+    if req.remember.unwrap_or(false) {
+        let mut cfg = state.config.write().await;
+        cfg.close_action = act.to_string();
+        cfg.close_to_tray = act == "tray";
+        if let Err(e) = cfg.save_to_dir(&state.base_dir) {
+            log_warn!("Failed to persist config.json: {}", e);
+        }
+    }
+    if let Some(ref proxy) = state.ui_proxy {
+        let ev = if act == "tray" {
+            UserEvent::HideToTray
+        } else {
+            UserEvent::Quit
+        };
+        let _ = proxy.send_event(ev);
+        Json(serde_json::json!({ "ok": true, "action": act })).into_response()
+    } else {
+        Json(serde_json::json!({ "ok": true, "action": act, "applied": false })).into_response()
+    }
+}
+
+async fn api_app_switch_cli(State(state): State<Arc<AppState>>) -> Response {
+    if let Some(ref proxy) = state.ui_proxy {
+        let _ = proxy.send_event(UserEvent::SwitchToCli);
         Json(serde_json::json!({ "ok": true })).into_response()
     } else {
         err_resp(StatusCode::BAD_REQUEST, "NO_GUI")
